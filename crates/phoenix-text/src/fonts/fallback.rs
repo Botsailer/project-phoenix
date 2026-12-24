@@ -323,7 +323,7 @@ pub fn plan(
         }
     }
     for f in sorted {
-        if out.iter().any(|e| e.files.contains(&f.file)) {
+        if f.family == EMOJI_FAMILY || out.iter().any(|e| e.files.contains(&f.file)) {
             continue;
         }
         if out.iter().any(|e| e.family == f.family) {
@@ -638,7 +638,6 @@ fn build(reads: &std::cell::RefCell<Vec<String>>) -> Built {
             blobs.push((None, all));
             chain.push(selector);
         }
-        blobs.push((Some(file), bytes));
     }
     for name in preferred_script_fonts(phoenix_i18n::locale()) {
         let _ = fc(&[name], "%{family[0]}\n");
@@ -806,6 +805,7 @@ mod tests {
         let stack = vec![("Noto Sans".to_string(), "noto-r".to_string())];
         let sorted = vec![
             face("Noto Sans", "Regular", "noto-r"),
+            face(super::EMOJI_FAMILY, "Regular", "emoji"),
             face("DejaVu Sans", "Book", "dv-r"),
             face("DejaVu Sans", "Bold", "dv-b"),
             face("DejaVu Sans", "Oblique", "dv-i"),
