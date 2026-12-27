@@ -159,6 +159,8 @@ impl DesktopHost for PhoenixApp {
         phoenix_desktop::windows_tray::Voice {
             connected: self.vc.voice_channel.is_some(),
             muted: self.vc.mic_muted,
+            deafened: self.vc.deafened || flags.server_deaf,
+            speaking: self.vc.voice_channel.is_some() && crate::voice::call::manager().control().transmitting(),
             blocked: self.vc.deafened || flags.server_mute || flags.server_deaf || flags.suppress,
         }
     }
