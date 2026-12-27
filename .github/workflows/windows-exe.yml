@@ -26,10 +26,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Configure the full build for manually published releases
+        if: github.repository == 'Botsailer/project-phoenix' && startsWith(github.ref, 'refs/tags/windows-voice-')
+        run: |
+          $stamp = git show -s --format=%ct HEAD
+          if ($stamp -notmatch '^[0-9]+$') { throw 'Missing build timestamp' }
+          "PHOENIX_WINDOWS_BUILD=$stamp" >> $env:GITHUB_ENV
+          "PHOENIX_WINDOWS_REPO=$env:GITHUB_REPOSITORY" >> $env:GITHUB_ENV
       - name: Build Windows x64
         run: cargo build --release --locked -p phoenix-app --bin discord-phoenix
+      - name: Prepare Windows files without publishing a release
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = if ($env:PHOENIX_WINDOWS_BUILD) { "discord-phoenix-full-$env:PHOENIX_WINDOWS_BUILD.exe" } else { "discord-phoenix.exe" }
+          Copy-Item target/release/discord-phoenix.exe "dist/$name"
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: discord-phoenix-${{ github.ref_type == 'tag' && 'full' || 'desktop' }}-windows-x64
-          path: target/release/discord-phoenix.exe
+          path: dist/
           if-no-files-found: error
