@@ -7651,6 +7651,7 @@ dependencies = [
  "sha2 0.11.1",
  "symphonia",
  "tauri-winrt-notification",
+ "tempfile",
  "tokio",
  "tracing",
  "tray-icon",
