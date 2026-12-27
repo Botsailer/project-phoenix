@@ -49,6 +49,10 @@ pub fn tone_frame(n: u64) -> Vec<i16> {
 }
 
 impl Soundshare {
+    pub fn finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
     pub fn start(source: Source, out: UnboundedSender<AudioOut>) -> Result<Self> {
         let mut enc = OpusEncoder::new(true, BITRATE)?;
         let feed = match source {
@@ -157,9 +161,30 @@ fn send_frames(pending: &mut Vec<i16>, pcm: &[i16], send: &mut dyn FnMut(&[i16])
 // Never fall back to a speaker monitor on Windows: it includes the remote callers.
 #[cfg(all(windows, feature = "audio"))]
 fn loopback_loop(stop: &AtomicBool, send: &mut dyn FnMut(&[i16]) -> bool) {
-    let mut pending = Vec::new();
-    if let Err(e) = super::app_loopback::capture(stop, &mut |pcm| send_frames(&mut pending, pcm, send)) {
-        tracing::warn!(error = %e, "isolated capture unavailable, disabling shared audio to prevent voice echo");
+    let mut delay = 250;
+    while !stop.load(Ordering::Relaxed) {
+        let mut pending = Vec::new();
+        let mut received = false;
+        let mut audible = false;
+        let result = super::app_loopback::capture(stop, &mut |pcm| {
+            if !received {
+                tracing::info!("isolated stream audio packets started");
+                received = true;
+                delay = 250;
+            }
+            if !audible && pcm.iter().any(|s| s.unsigned_abs() >= 8) {
+                tracing::info!("isolated stream audio received non-silent samples");
+                audible = true;
+            }
+            send_frames(&mut pending, pcm, send)
+        });
+        let Err(e) = result else { return };
+        tracing::warn!(error = %e, delay, "retrying isolated stream audio");
+        for _ in 0..delay / 25 {
+            if stop.load(Ordering::Relaxed) { return; }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        delay = (delay * 2).min(4000);
     }
 }
 
@@ -219,4 +244,26 @@ mod tests {
         assert_eq!(f.len(), super::FRAME_SAMPLES * 2);
         assert!(f.iter().any(|s| *s != 0));
     }
+}
+
+#[cfg(all(test, windows, feature = "audio"))]
+#[test]
+#[ignore = "requires Windows playback from a separate process"]
+fn isolated_stream_packets() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let stream = Soundshare::start(Source::Monitor, tx).unwrap();
+    let mut frames = 0;
+    let mut ends = 0;
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(100));
+        while let Ok(packet) = rx.try_recv() {
+            match packet {
+                AudioOut::Frame(_) => frames += 1,
+                _ => ends += 1,
+            }
+        }
+    }
+    drop(stream);
+    eprintln!("encoded frames {frames}, silence {ends}");
+    assert!(frames > 5);
 }
