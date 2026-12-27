@@ -70,7 +70,8 @@ pub fn ffmpeg_command() -> Command {
 }
 
 pub fn available() -> bool {
-    ffmpeg_command().arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    static READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READY.get_or_init(|| ffmpeg_command().arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()))
 }
 
 pub fn split_access_units(buf: &mut Vec<u8>, out: &mut Vec<Vec<u8>>) {

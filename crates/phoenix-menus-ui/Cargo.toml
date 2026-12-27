@@ -31,3 +31,6 @@ phoenix-shop-ui = { path = "../phoenix-shop-ui" }
 phoenix-spell = { path = "../phoenix-spell" }
 phoenix-theme = { path = "../phoenix-theme" }
 phoenix-ui-kit = { path = "../phoenix-ui-kit" }
+
+[target.'cfg(windows)'.dependencies]
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }

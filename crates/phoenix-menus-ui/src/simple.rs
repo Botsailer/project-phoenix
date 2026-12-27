@@ -41,10 +41,11 @@ pub fn profile_role_items(role: u64) -> Vec<MenuItem> {
 pub fn viewer_items<H: MenusHost>(e: &Entity<H>, v: &ViewerImage, dev: bool) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let (img, link) = (v.original.clone(), v.original.clone());
+    let preview = (v.url != img).then(|| v.url.clone());
     let ei = e.clone();
     items.push(MenuItem::action(phoenix_i18n::t!("msg.copy_image"), Some(icons::path("chat/copy")), move |_, _, cx: &mut App| {
         let url = img.clone();
-        ei.update(cx, |a, cx| a.copy_image(url, cx))
+        ei.update(cx, |_, cx| crate::extra_state::copy_with_preview(url, preview.clone(), cx))
     }));
     let el = e.clone();
     items.push(MenuItem::action(phoenix_i18n::t!("viewer.copy_link"), Some(icons::path("chat/link")), move |_, _, cx: &mut App| {
