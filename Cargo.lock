@@ -8212,6 +8212,7 @@ dependencies = [
  "chacha20poly1305",
  "cpal",
  "deep-filter-rt",
+ "flate2",
  "futures-executor",
  "futures-util",
  "hmac 0.13.0",

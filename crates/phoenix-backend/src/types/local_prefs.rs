@@ -129,6 +129,26 @@ impl LocalPrefs {
             .map(|v| Self::from_json(&v))
             .unwrap_or_default()
     }
+    pub fn local_entry(&self, user: u64, guild: u64) -> Option<phoenix_api::rest::settings::JoinSound> {
+        let key = format!("voice-entry-{user}-{guild}");
+        Some(phoenix_api::rest::settings::JoinSound {
+            sound: *self.ui.get(&key)?,
+            source_guild: self.ui.get(&format!("{key}-source")).copied().unwrap_or(0),
+        })
+    }
+
+    pub fn set_local_entry(&mut self, user: u64, guild: u64, sound: Option<phoenix_api::rest::settings::JoinSound>) {
+        let key = format!("voice-entry-{user}-{guild}");
+        let source = format!("{key}-source");
+        if let Some(sound) = sound {
+            self.ui.insert(key, sound.sound);
+            self.ui.insert(source, sound.source_guild);
+        } else {
+            self.ui.remove(&key);
+            self.ui.remove(&source);
+        }
+    }
+
     pub fn save(&self) {
         let Some(p) = config_path() else { return };
         let data = serde_json::to_vec_pretty(&self.to_json()).unwrap_or_default();
@@ -166,4 +186,17 @@ mod mcp_tests {
         p.ui.insert(MCP_AUTOMATION.to_owned(), 1);
         assert!(p.mcp_automation());
     }
+}
+
+#[test]
+fn local_entry_roundtrip() {
+    let mut prefs = LocalPrefs::default();
+    let entry = phoenix_api::rest::settings::JoinSound { sound: 42, source_guild: 3 };
+    prefs.set_local_entry(1, 5, Some(entry));
+    let mut prefs = LocalPrefs::from_json(&prefs.to_json());
+    assert_eq!(prefs.local_entry(1, 5), Some(entry));
+    assert_eq!(prefs.local_entry(2, 5), None);
+    assert_eq!(prefs.local_entry(1, 0), None);
+    prefs.set_local_entry(1, 5, None);
+    assert_eq!(prefs.local_entry(1, 5), None);
 }

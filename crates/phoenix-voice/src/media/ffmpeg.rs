@@ -8,9 +8,59 @@ use crate::codec::{Codec, H264Profile, VideoEncoderConfig};
 use crate::rtp::h264;
 use crate::{Error, Result};
 
+#[cfg(all(windows, bundled_ffmpeg))]
+fn bundled_encoder() -> std::io::Result<std::path::PathBuf> {
+    use std::{fs, io, path::PathBuf, sync::OnceLock};
+    use sha2::{Digest, Sha256};
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(p) = PATH.get() && p.is_file() { return Ok(p.clone()); }
+    const HASH: &str = include_str!("../../../../packaging/ffmpeg.sha256");
+    let dir = PathBuf::from(std::env::var_os("PHOENIX_DATA_DIR").filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("LOCALAPPDATA")).ok_or_else(|| io::Error::other("No local app folder"))?)
+        .join("discord-phoenix").join("tools").join(HASH);
+    fs::create_dir_all(&dir)?;
+    let exe = dir.join("ffmpeg.exe");
+    let valid = |p: &std::path::Path| -> io::Result<bool> {
+        let mut hash = Sha256::new();
+        use io::Read;
+        let mut file = fs::File::open(p)?;
+        let mut buf = vec![0; 65536];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 { break; }
+            hash.update(&buf[..n]);
+        }
+        Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() == HASH)
+    };
+    if !valid(&exe).unwrap_or(false) {
+        let tmp = dir.join(format!("{}.{:?}-ffmpeg.tmp", std::process::id(), std::thread::current().id()));
+        let install = || -> io::Result<()> {
+            let mut file = fs::File::create_new(&tmp)?;
+            let mut decoder = flate2::read::GzDecoder::new(&include_bytes!("../../../../packaging/ffmpeg.exe.gz")[..]);
+            io::copy(&mut decoder, &mut file)?;
+            drop(file);
+            if !valid(&tmp)? { return Err(io::Error::other("Invalid bundled FFmpeg")); }
+            fs::rename(&tmp, &exe)
+        };
+        if let Err(e) = install() {
+            let _ = fs::remove_file(&tmp);
+            if !valid(&exe).unwrap_or(false) { return Err(e); }
+        }
+    }
+    let _ = PATH.set(exe.clone());
+    Ok(exe)
+}
+
 pub fn ffmpeg_command() -> Command {
-    #[allow(unused_mut)]
+    #[cfg(not(windows))]
+    let cmd = Command::new("ffmpeg");
+    #[cfg(all(windows, not(bundled_ffmpeg)))]
     let mut cmd = Command::new("ffmpeg");
+    #[cfg(all(windows, bundled_ffmpeg))]
+    let mut cmd = Command::new(bundled_encoder().unwrap_or_else(|e| {
+        tracing::warn!("FFmpeg installation failed: {e}");
+        std::path::PathBuf::from("ffmpeg")
+    }));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -764,4 +814,12 @@ mod tests {
         }
         assert!(got > 0);
     }
+}
+
+#[cfg(all(test, windows, bundled_ffmpeg))]
+#[test]
+fn embedded_encoder_launches() {
+    let path = bundled_encoder().unwrap();
+    assert_eq!(path, bundled_encoder().unwrap());
+    assert!(available());
 }

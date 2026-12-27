@@ -3,3 +3,5 @@
 *.token
 .env
 __pycache__/
+
+/packaging/ffmpeg.exe.gz

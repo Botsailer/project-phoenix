@@ -139,7 +139,46 @@ impl PlaybackSink {
     }
 }
 
+#[derive(Default, Clone)]
+struct VoiceClip(Arc<Mutex<Option<(Instant, Vec<f32>, usize)>>>);
+
+impl VoiceClip {
+    fn apply(&self, frame: &mut [f32], allowed: bool, speaking: bool) -> bool {
+        let Ok(mut slot) = self.0.try_lock() else { return false };
+        let Some((started, samples, cursor)) = slot.as_mut() else { return false };
+        if !allowed || started.elapsed() > Duration::from_millis(500 + *cursor as u64 * 1000 / RATE as u64) {
+            *slot = None;
+            return false;
+        }
+        // Never open the microphone just to transmit a clip.
+        if !speaking { frame.fill(0.0); }
+        let n = frame.len().min(samples.len() - *cursor);
+        for (dst, src) in frame.iter_mut().zip(&samples[*cursor..]) {
+            *dst = (*dst + *src).clamp(-1.0, 1.0);
+        }
+        *cursor += n;
+        if *cursor == samples.len() { *slot = None; }
+        n != 0
+    }
+}
+
+#[test]
+fn voice_clip_respects_gate_and_cancel() {
+    let clip = VoiceClip::default();
+    let mut frame = [0.8; 3];
+    *lock(&clip.0) = Some((Instant::now(), vec![0.5, -1.0], 0));
+    assert!(clip.apply(&mut frame, true, false));
+    assert_eq!(frame, [0.5, -1.0, 0.0]);
+    assert!(!clip.apply(&mut frame, true, false));
+    *lock(&clip.0) = Some((Instant::now(), vec![0.9; 8], 0));
+    assert!(clip.apply(&mut frame, true, true));
+    assert_eq!(frame[0], 1.0);
+    assert!(!clip.apply(&mut frame, false, true));
+    assert!(!clip.apply(&mut frame, true, true));
+}
+
 pub struct AudioEngine {
+    clip: Option<VoiceClip>,
     stop: Arc<AtomicBool>,
     io_stop: Option<std_mpsc::Sender<()>>,
     threads: Vec<JoinHandle<()>>,
@@ -147,6 +186,12 @@ pub struct AudioEngine {
 }
 
 impl AudioEngine {
+    pub fn voice_clip(&self, samples: Vec<f32>) -> bool {
+        let Some(clip) = &self.clip else { return false };
+        *lock(&clip.0) = (!samples.is_empty()).then(|| (Instant::now(), samples, 0));
+        true
+    }
+
     pub fn start(
         control: Arc<AudioControl>,
         input: Option<String>,
@@ -192,13 +237,15 @@ impl AudioEngine {
             eprintln!("voice-audio: engine input={ifmt:?} output={ofmt:?} output_device={output_name:?}");
         }
 
+        let clip = ifmt.map(|_| VoiceClip::default());
         if let Some((rate, _)) = ifmt {
+            let track = clip.clone().unwrap();
             let control = control.clone();
             let stop = stop.clone();
             threads.push(
                 std::thread::Builder::new()
                     .name("phoenix-audio-enc".into())
-                    .spawn(move || encode_loop(control, stop, cap_rx, rate, out_tx, Processor::new(Some(feed), bypass)))
+                    .spawn(move || encode_loop(control, stop, cap_rx, rate, out_tx, track, Processor::new(Some(feed), bypass)))
                     .map_err(Error::Io)?,
             );
         } else {
@@ -218,7 +265,7 @@ impl AudioEngine {
         } else {
             tracing::warn!("no output device: incoming audio is discarded");
         }
-        Ok(Self { stop, io_stop: Some(io_stop_tx), threads, sink: PlaybackSink { mixer } })
+        Ok(Self { clip, stop, io_stop: Some(io_stop_tx), threads, sink: PlaybackSink { mixer } })
     }
 
     pub fn sink(&self) -> PlaybackSink {
@@ -476,6 +523,7 @@ fn encode_loop(
     rx: std_mpsc::Receiver<Vec<f32>>,
     rate: u32,
     out: mpsc::UnboundedSender<AudioOut>,
+    clip: VoiceClip,
     mut proc: Processor,
 ) {
     let Ok(mut enc) = OpusEncoder::new(false, 64_000) else {
@@ -505,7 +553,9 @@ fn encode_loop(
             }
             let (db, open) = proc.process(&control, &mut frame);
             control.set_input_level_db(db);
-            let send = open && !control.muted() && !control.deafened() && !control.mic_test_active();
+            let allowed = !control.muted() && !control.deafened() && !control.mic_test_active();
+            let playing = clip.apply(&mut frame, allowed && (!control.push_to_talk() || control.ptt_pressed()), open);
+            let send = allowed && (open || playing);
             control.set_transmitting(send);
             frames += 1;
             sent += u64::from(send);
@@ -758,7 +808,7 @@ mod tests {
         let (voice_tx, mut voice_rx) = mpsc::unbounded_channel();
         let (encoder_control, encoder_stop) = (control.clone(), stop.clone());
         let encoder = std::thread::spawn(move || {
-            encode_loop(encoder_control, encoder_stop, capture_rx, RATE, voice_tx, Processor::new(None, true));
+            encode_loop(encoder_control, encoder_stop, capture_rx, RATE, voice_tx, VoiceClip::default(), Processor::new(None, true));
         });
         let mut next_voice_frame = async || {
             capture_tx.send(synthetic_frame(0, FRAME_SAMPLES)).unwrap();

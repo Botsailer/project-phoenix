@@ -104,7 +104,8 @@ fn entrance_sound_fields<H: VoicePageHost>(app: &H, cx: &mut Context<H>) -> Div 
         cx,
     );
 
-    let current = app.synced().join_sounds.get(&target).copied();
+    let user = app.me().id.0;
+    let current = if premium { app.synced().join_sounds.get(&target).copied() } else { app.prefs().local.local_entry(user, target) };
     let selecting = app.settings().is_some_and(|s| s.open_select == Some("entrance-sound"));
     if current.is_some() || selecting {
         app.ensure_soundboard_loaded(cx);
@@ -133,37 +134,38 @@ fn entrance_sound_fields<H: VoicePageHost>(app: &H, cx: &mut Context<H>) -> Div 
     let field = div().id("entrance-sound-field")
         .h(z(40.)).px(z(12.)).flex().items_center().gap(z(4.)).rounded(z(8.)).border_1()
         .border_color(c(tok(idx::INPUT_BORDER_DEFAULT))).bg(c(tok(idx::INPUT_BACKGROUND_DEFAULT)))
-        .when(premium, |d| d.cursor_pointer().hover(|s| s.border_color(c(tok(idx::INPUT_BORDER_HOVER)))))
+        .cursor_pointer().hover(|s| s.border_color(c(tok(idx::INPUT_BORDER_HOVER))))
         .text_size(z(16.)).text_color(c(tok(idx::TEXT_STRONG)))
         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(name))
         .child(icon(Icon::Speaker, 18., c(tok(idx::TEXT_SUBTLE))))
         .child(div().flex_1())
         .child(gpui::svg().path(phoenix_theme::icons::path("pen")).size(z(20.)).flex_none().text_color(c(tok(idx::TEXT_SUBTLE))));
-    let sound_field = if premium {
+    let sound_field = {
         dropdown_with(
             app, "entrance-sound", field, names, selected.unwrap_or(usize::MAX), z(321.).into(), true,
             move |a, i, cx| {
                 if let Some(settings) = a.settings_mut() {
                     settings.open_select = None;
                 }
-                if a.synced().join_sounds.get(&target).copied() != choices[i] {
+                if !premium && a.me().id.0 == user {
+                    a.local_prefs_mut().set_local_entry(user, target, choices[i]);
+                    a.local_prefs_changed(cx);
+                } else if premium && a.synced().join_sounds.get(&target).copied() != choices[i] {
                     a.save_settings(SettingsPatch::JoinSound(target, choices[i]), cx);
                 }
                 cx.notify();
             },
             cx,
         )
-    } else {
-        field.w(z(321.)).max_w_full().opacity(0.6).into_any_element()
     };
     div()
         .child(div().mt(z(32.)).child(h5(t!("sp.vo.entrance_server"))).child(guild_field))
         .child(div().mt(z(46.))
             .child(div().flex().items_start().gap(z(4.))
                 .child(h5(t!("sp.vo.entrance_sound")))
-                .child(div().pt(z(2.)).child(icon(Icon::Nitro, 14., c(tok(idx::TEXT_STRONG))))))
+                .when(premium, |d| d.child(div().pt(z(2.)).child(icon(Icon::Nitro, 14., c(tok(idx::TEXT_STRONG)))))))
             .child(sound_field)
-            .when(!premium, |d| d.child(note(t!("sp.vo.entrance_nitro")).mt(z(6.)))))
+            .when(!premium, |d| d.child(note("Saved on this device. Plays through your voice when joining unmuted. Clearing a server choice restores the all-servers default.").mt(z(6.)))))
 }
 
 pub fn camera_select<H: VoicePageHost>(app: &H, cx: &mut Context<H>) -> AnyElement {

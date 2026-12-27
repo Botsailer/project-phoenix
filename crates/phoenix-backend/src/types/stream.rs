@@ -65,6 +65,13 @@ pub struct Perks {
 }
 
 pub fn allowed(perks: Perks, resolution: u32, fps: u32, documents: bool) -> bool {
+    if !documents && FRAME_RATES.contains(&fps) && RESOLUTIONS.contains(&resolution) {
+        return true;
+    }
+    preset_allowed(perks, resolution, fps, documents)
+}
+
+pub fn preset_allowed(perks: Perks, resolution: u32, fps: u32, documents: bool) -> bool {
     TABLE.iter().any(|&(r, f, need)| {
         r == resolution
             && f == fps
@@ -86,7 +93,7 @@ pub fn preset_choices(preset: Preset) -> &'static [(u32, u32)] {
 
 pub fn resolve(q: Quality, perks: Perks) -> (u32, u32) {
     let documents = q.preset == Preset::Documents;
-    if let Some(&(r, f)) = preset_choices(q.preset).iter().find(|&&(r, f)| allowed(perks, r, f, documents)) {
+    if let Some(&(r, f)) = preset_choices(q.preset).iter().find(|&&(r, f)| preset_allowed(perks, r, f, documents)) {
         return (r, f);
     }
     let fps = if documents { 30 } else { q.fps };
@@ -194,8 +201,8 @@ mod tests {
         assert_eq!(resolve(Quality { preset: Preset::Documents, ..Default::default() }, nitro), (0, 15));
         assert_eq!(resolve(Quality { preset: Preset::Documents, ..Default::default() }, free), (0, 5));
         assert_eq!(resolve(Quality { preset: Preset::Custom, resolution: 1080, fps: 60, sound: true }, nitro), (1080, 60));
-        assert_eq!(resolve(Quality { preset: Preset::Custom, resolution: 1080, fps: 60, sound: true }, free), (720, 30));
-        assert!(!allowed(free, 1080, 30, false));
+        assert_eq!(resolve(Quality { preset: Preset::Custom, resolution: 1080, fps: 60, sound: true }, free), (1080, 60));
+        for r in RESOLUTIONS { for f in FRAME_RATES { assert_eq!(resolve(Quality { preset: Preset::Custom, resolution: r, fps: f, sound: true }, free), (r, f)); } }
         assert!(allowed(Perks { nitro: false, guild_tier: 2 }, 1080, 30, false));
     }
 

@@ -31,13 +31,14 @@ impl PhoenixApp {
     }
 
     pub(crate) fn entrance_sound_for(&self, channel: Id) -> Option<phoenix_api::rest::settings::JoinSound> {
-        if !self.backend.premium_tier2() {
-            return None;
-        }
         let channel_data = self.channels.get(&channel)?;
         let guild = channel_data.guild?;
         if channel_data.kind != crate::model::ChannelKind::Voice {
             return None;
+        }
+        if !self.backend.premium_tier2() {
+            let prefs = &self.prefs.local;
+            return prefs.local_entry(self.me.id.0, guild.0).or_else(|| prefs.local_entry(self.me.id.0, 0));
         }
         let sounds = &self.prefs.synced.join_sounds;
         let sound = sounds.get(&guild.0).or_else(|| sounds.get(&0)).copied()?;
@@ -60,6 +61,30 @@ impl PhoenixApp {
         let catalog = &cx.global::<crate::ui::pickers::Pickers>().soundboard;
         let list = if sound.source_guild == 0 { catalog.defaults.as_ref() } else { catalog.guild_sounds.get(&Id(sound.source_guild)) };
         let volume = list.and_then(|sounds| sounds.iter().find(|s| s.id.0 == sound.sound)).map_or(1., |s| s.volume);
+        if !self.backend.premium_tier2() {
+            if self.vc.mic_muted { return; }
+            let me = self.me.id;
+            let epoch = phoenix_voice_session::soundboard::generation();
+            let id = Id(sound.sound);
+            cx.spawn(async move |this, cx| {
+                let samples = cx.background_executor().spawn(async move {
+                    crate::voice::soundboard::load(id).filter(|pcm| pcm.duration().as_secs_f32() <= 10.0)
+                        .map(|pcm| pcm.adapt(48000, 1)).filter(|v| !v.is_empty())
+                }).await;
+                let Some(samples) = samples else { return };
+                let _ = this.update(cx, |app, cx| {
+                    if app.me.id == me && app.vc.voice_channel == Some(channel) && !app.vc.mic_muted
+                        && app.voice.status == crate::voice::VoiceStatus::Connected
+                        && epoch == phoenix_voice_session::soundboard::generation()
+                        && !crate::ui::pickers::soundboard::disabled(app)
+                        && crate::voice::call::manager().voice_clip(Some(channel.0), samples)
+                    {
+                        crate::voice::soundboard::play(app, id, volume, me, cx);
+                    }
+                });
+            }).detach();
+            return;
+        }
         let play = self.backend.play_entrance_sound(channel);
         cx.spawn(async move |this, cx| {
             if let Err(error) = play.await {
