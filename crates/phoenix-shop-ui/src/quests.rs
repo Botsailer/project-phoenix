@@ -8,6 +8,7 @@ use phoenix_backend::backend::Backend as _;
 use phoenix_theme::{c, generated::idx, tok, z};
 
 use crate::host::QuestHost;
+use phoenix_media::lru::when_visible;
 use phoenix_ui_kit::tag::Tag as _;
 pub use phoenix_backend::rest::quests::{QUEST_HOME_BANNER_DESKTOP, QUEST_HOME_ENTRYPOINT_ONBOARDING, home_hero_path, dismissed};
 pub use phoenix_backend::rest::quests::{HERO_ART};
@@ -15,6 +16,7 @@ pub use phoenix_backend::rest::quests::{HERO_ART};
 pub const CDN: &str = "https://cdn.discordapp.com/";
 pub const TILE_MIN_W: f32 = 336.;
 pub const GAP: f32 = 24.;
+const TILE_ROW_H: f32 = 146. + 104. + 62. + GAP;
 pub const REWARD_ART_SMALL: &str = "https://cdn.discordapp.com/assets/content/d4fc1c99b3e3044530f08ede0156d1d43a13bf78f0f539e240b63f2d4dad3554.webm?format=webp";
 pub const REWARD_ART_LARGE: &str = "https://cdn.discordapp.com/assets/content/864e5841fd9af8da3c50ad6d6220bee54e8c2da2d36d3c85d0a5ae95cdbf095e.webm?format=webp";
 pub const APP_FEATURE: u64 = 26;
@@ -647,9 +649,10 @@ fn util_button(icon: &'static str) -> gpui::Div {
 fn tile<H: QuestHost>(q: &Quest, premium: bool, cx: &mut Context<H>) -> AnyElement {
     let surface = tk(idx::BACKGROUND_SURFACE_HIGH);
     let banner_h = 95.;
+    let row = z(TILE_ROW_H);
     let mut top = div().relative().w_full().h(z(146.)).flex_none().rounded_t(z(8.)).overflow_hidden().bg(surface);
     if let Some(h) = q.hero.clone() {
-        top = top.child(div().absolute().top_0().left_0().right_0().h(z(banner_h)).overflow_hidden().bg(tk(idx::BACKGROUND_BASE_LOW)).child(img(h).size_full().object_fit(gpui::ObjectFit::Cover)));
+        top = top.child(div().absolute().top_0().left_0().right_0().h(z(banner_h)).overflow_hidden().bg(tk(idx::BACKGROUND_BASE_LOW)).child(when_visible(row, img(h).size_full().object_fit(gpui::ObjectFit::Cover)).size_full()));
     }
     top = top
         .child(div().absolute().top_0().left_0().right_0().h(z(banner_h)).bg(gpui::linear_gradient(0., gpui::linear_color_stop(surface, 0.), gpui::linear_color_stop(surface.opacity(0.), 1.))))
@@ -677,7 +680,10 @@ fn tile<H: QuestHost>(q: &Quest, premium: bool, cx: &mut Context<H>) -> AnyEleme
                         }),
                 )
                 .child(div().flex_1())
-                .children(q.logotype.clone().map(|l| div().mb(z(4.)).h(z(34.)).w(z(121.)).flex().items_end().child(img(l).max_h(z(34.)).max_w(z(121.)).object_fit(gpui::ObjectFit::Contain))))
+                .children(q.logotype.clone().map(|l| {
+                    let logo = div().size_full().flex().items_end().child(img(l).max_h(z(34.)).max_w(z(121.)).object_fit(gpui::ObjectFit::Contain));
+                    div().mb(z(4.)).h(z(34.)).w(z(121.)).child(when_visible(row, logo).size_full())
+                }))
                 .child(
                     div()
                         .flex()
@@ -1191,6 +1197,7 @@ fn ensure_claimed<H: QuestHost>(app: &H, cx: &mut Context<H>) {
 
 fn claimed_tile(q: &Claimed) -> AnyElement {
     let art = q.art.clone().or_else(|| q.orbs.then(|| SharedString::from(REWARD_ART_SMALL)));
+    let row = z(CLAIMED_TILE + CLAIMED_GAP);
     div()
         .id(("quest-claimed", q.id))
         .relative()
@@ -1199,7 +1206,7 @@ fn claimed_tile(q: &Claimed) -> AnyElement {
         .rounded(z(16.))
         .overflow_hidden()
         .bg(gpui::linear_gradient(0., gpui::linear_color_stop(gpui::rgb(0x15193c), 0.), gpui::linear_color_stop(gpui::black(), 0.33)))
-        .children(art.map(|a| img(a).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover)))
+        .children(art.map(|a| when_visible(row, img(a).size_full().object_fit(gpui::ObjectFit::Cover)).absolute().inset_0()))
         .child(
             div()
                 .absolute()
@@ -1209,7 +1216,10 @@ fn claimed_tile(q: &Claimed) -> AnyElement {
                 .h_1_2()
                 .bg(gpui::linear_gradient(0., gpui::linear_color_stop(gpui::rgb(0x242429), 0.), gpui::linear_color_stop(gpui::Hsla::from(gpui::rgb(0x242429)).opacity(0.), 1.))),
         )
-        .children(q.logotype.clone().map(|l| div().absolute().left_0().right_0().bottom(z(20.)).flex().justify_center().child(img(l).w(z(140.)).max_h(z(36.)).object_fit(gpui::ObjectFit::Contain))))
+        .children(q.logotype.clone().map(|l| {
+            let logo = div().size_full().flex().justify_center().items_end().child(img(l).w(z(140.)).max_h(z(36.)).object_fit(gpui::ObjectFit::Contain));
+            div().absolute().left_0().right_0().bottom(z(20.)).flex().justify_center().child(when_visible(row, logo).w(z(140.)).h(z(36.)))
+        }))
         .into_any_element()
 }
 
