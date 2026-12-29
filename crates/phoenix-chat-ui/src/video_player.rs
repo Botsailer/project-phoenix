@@ -303,6 +303,8 @@ struct Player {
     position: f64,
     image: Option<Arc<RenderImage>>,
     painted: Option<Instant>,
+    paused_at: Option<Instant>,
+    parked: bool,
     shown_at: Option<Bounds<Pixels>>,
     hovered: bool,
     moved: Instant,
@@ -339,6 +341,8 @@ impl Player {
             position: 0.,
             image: None,
             painted: None,
+            paused_at: None,
+            parked: false,
             shown_at: None,
             hovered: false,
             moved: Instant::now(),
@@ -388,7 +392,7 @@ impl Player {
     }
 
     fn loading(&self) -> bool {
-        self.state == State::Playing && !(self.started && self.session.is_some())
+        self.state == State::Playing && !self.parked && !(self.started && self.session.is_some())
     }
 }
 
@@ -575,7 +579,32 @@ fn set_state(cx: &mut App, key: &SharedString, state: State, user: bool) {
         p.pop = Some((now, state));
     }
     p.state = state;
+    p.paused_at = (state == State::Paused).then_some(now);
+    if state == State::Paused {
+        close_paused_decoder(cx, key.clone(), now);
+    }
     ensure_ticker(cx);
+}
+
+const PAUSE_GRACE: Duration = Duration::from_secs(3);
+
+fn close_paused_decoder(cx: &mut App, key: SharedString, paused_at: Instant) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(PAUSE_GRACE).await;
+        cx.update(|cx| {
+            let idle = cx.try_global::<Store>().and_then(|s| s.players.get(&key)).is_some_and(|p| {
+                let local = matches!(&p.load, Load::Ready(path, probe) if probe.duration.is_some() && path.is_file());
+                p.paused_at == Some(paused_at) && p.state == State::Paused && p.seek.is_none() && p.session.is_some() && local
+            });
+            if idle {
+                restart_session(cx, &key);
+                if let Some(p) = store(cx).players.get_mut(&key) {
+                    p.parked = true;
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 fn restart_session(cx: &mut App, key: &SharedString) {
@@ -628,6 +657,7 @@ fn seek_to(cx: &mut App, key: &SharedString, secs: f64) {
     p.position = secs.clamp(0., d.max(0.));
     p.session = None;
     p.started = false;
+    p.parked = false;
     if p.state == State::Ended && p.position < d {
         p.state = State::Paused;
     }
@@ -877,6 +907,7 @@ fn tick(cx: &mut App) -> bool {
         }
         let ended = !looped && s.finished();
         p.started = started;
+        p.parked &= !started;
         let old = match fresh.and_then(frame_image) {
             Some(img) => {
                 dirty = true;
@@ -2360,6 +2391,49 @@ pub fn shot_time(cx: &App) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn a_paused_video_closes_its_decoder_after_a_while_and_keeps_its_place(cx: &mut gpui::TestAppContext) {
+        if !video_file::available() {
+            return;
+        }
+        let path = std::env::temp_dir().join(format!("phoenix-paused-decoder-{}.mp4", std::process::id()));
+        std::fs::write(&path, b"not a video").unwrap();
+        let cx = cx.add_empty_window();
+        let key: SharedString = "quest:1".into();
+        let open = |cx: &mut App| {
+            let spec = SessionSpec { path: &path, start: 3., rate: 1., fps: 10., max: (16, 16), looped: false, audio: false, volume: 0. };
+            let p = store(cx).players.get_mut(&key).unwrap();
+            p.session = Session::spawn(&spec);
+            p.position = 3.;
+        };
+        cx.update(|_, cx| {
+            let mut p = Player::new("local//nonexistent.mp4".into(), false);
+            p.load = Load::Ready(path.clone(), Probe { duration: Some(10.), ..Default::default() });
+            p.painted = Some(Instant::now());
+            store(cx).players.insert(key.clone(), p);
+            set_state(cx, &key, State::Playing, false);
+            open(cx);
+            set_state(cx, &key, State::Paused, false);
+        });
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|_, cx| {
+            set_state(cx, &key, State::Playing, false);
+            set_state(cx, &key, State::Paused, false);
+        });
+        cx.executor().advance_clock(PAUSE_GRACE - Duration::from_millis(500));
+        cx.update(|_, cx| assert!(store(cx).players[&key].session.is_some(), "the first pause is over, the second is recent"));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|_, cx| {
+            let p = &store(cx).players[&key];
+            assert!(p.session.is_none() && !p.started);
+            assert_eq!(p.current(), 3.);
+            set_state(cx, &key, State::Playing, false);
+            assert!(!store(cx).players[&key].loading(), "resuming shows the kept picture, not a spinner");
+            set_state(cx, &key, State::Paused, false);
+        });
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn times_follow_the_client_format() {
