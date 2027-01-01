@@ -1,11 +1,12 @@
 #[cfg(not(feature = "chrome-tls"))]
-pub use reqwest::{Body, Client, ClientBuilder, Error, header, redirect};
+pub use reqwest::{Body, Client, ClientBuilder, Error, RequestBuilder, header, redirect};
 #[cfg(feature = "chrome-tls")]
-pub use wreq::{Body, Client, ClientBuilder, Error, header, redirect};
+pub use wreq::{Body, Client, ClientBuilder, Error, RequestBuilder, header, redirect};
 
 use header::{HeaderMap, HeaderName, HeaderValue};
 
 pub const CHROME_TLS: bool = cfg!(feature = "chrome-tls");
+pub const CHROME_TLS_MAJOR: u32 = 149;
 
 pub const ACCEPT_ENCODING: Option<&str> = if CHROME_TLS { Some("gzip, deflate, br, zstd") } else { None };
 
@@ -63,17 +64,45 @@ pub fn chromium_order(headers: HeaderMap) -> HeaderMap {
     out
 }
 
+#[cfg(feature = "chrome-tls")]
+pub fn rest_orig_headers(headers: &HeaderMap) -> wreq::header::OrigHeaderMap {
+    let mut names: Vec<HeaderName> = headers.keys().cloned().collect();
+    names.sort_by_key(|n| rank(n.as_str()));
+    let mut orig = wreq::header::OrigHeaderMap::with_capacity(names.len());
+    for name in names {
+        orig.insert(name);
+    }
+    orig
+}
+
+#[cfg(feature = "chrome-tls")]
+pub fn apply_rest_headers(req: RequestBuilder, headers: HeaderMap) -> RequestBuilder {
+    let ordered = chromium_order(headers);
+    let orig = rest_orig_headers(&ordered);
+    req.headers(ordered).orig_headers(orig)
+}
+
+#[cfg(not(feature = "chrome-tls"))]
+pub fn apply_rest_headers(req: RequestBuilder, headers: HeaderMap) -> RequestBuilder {
+    req.headers(chromium_order(headers))
+}
+
 pub fn client() -> Client {
     builder().build().expect("http client")
 }
 
 #[cfg(feature = "chrome-tls")]
 pub fn builder() -> ClientBuilder {
-    let emulation = wreq_util::Emulation::builder()
+    use wreq::IntoEmulation;
+    let mut emulation = wreq_util::Emulation::builder()
         .profile(wreq_util::Profile::Chrome149)
         .platform(wreq_util::Platform::Linux)
         .headers(false)
-        .build();
+        .build()
+        .into_emulation();
+    if let Some(tls) = emulation.tls_options.as_mut() {
+        tls.alps_use_new_codepoint = false;
+    }
     Client::builder().emulation(emulation)
 }
 
@@ -198,7 +227,14 @@ pub async fn ws_connect(_client: &Client, url: &str, user_agent: &str, accept_la
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut req = url.into_client_request().map_err(WsConnectError::Ws)?;
     let h = req.headers_mut();
-    for (name, value) in [("user-agent", user_agent), ("origin", "https://discord.com"), ("accept-language", accept_language)] {
+    for (name, value) in [
+        ("pragma", "no-cache"),
+        ("cache-control", "no-cache"),
+        ("user-agent", user_agent),
+        ("origin", "https://discord.com"),
+        ("accept-encoding", "gzip, deflate, br, zstd"),
+        ("accept-language", accept_language),
+    ] {
         if let (Ok(n), Ok(v)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) {
             h.insert(n, v);
         }

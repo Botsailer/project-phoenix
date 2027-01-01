@@ -54,17 +54,23 @@ impl ScienceSession {
             uuid: science::ClientUuid::new(),
             heartbeat: Mutex::new(None),
         });
+        let guild_count = ready.guilds.len();
+        let private_channel_count = ready.private_channels.len();
         if !phoenix_api::rest::guard::agent_session() {
-            if !had_consent {
-                let r = rest;
-                tokio::spawn(async move {
-                    if let Ok(v) = r.get_consent().await {
-                        apply_consents(Some(&v));
-                    }
-                });
-            }
             let weak = Arc::downgrade(&this);
+            let r = rest;
             let handle = tokio::spawn(async move {
+                if !had_consent
+                    && let Ok(v) = r.get_consent().await
+                {
+                    apply_consents(Some(&v));
+                }
+                if let Some(s) = weak.upgrade() {
+                    s.track_app_opened();
+                    s.track_ready_payload_received(guild_count, private_channel_count);
+                } else {
+                    return;
+                }
                 let mut tick = tokio::time::interval(Duration::from_secs(science::HEARTBEAT_INTERVAL_SECS));
                 loop {
                     tick.tick().await;
@@ -91,6 +97,25 @@ impl ScienceSession {
         if let Some(h) = self.heartbeat.lock().take() {
             h.abort();
         }
+    }
+
+    pub fn track_app_opened(self: &Arc<Self>) {
+        self.track(
+            "app_opened",
+            json!({
+                "client_app_state": phoenix_api::props::client_app_state(),
+            }),
+        );
+    }
+
+    pub fn track_ready_payload_received(self: &Arc<Self>, guild_count: usize, private_channel_count: usize) {
+        self.track(
+            "ready_payload_received",
+            json!({
+                "num_guilds": guild_count,
+                "num_private_channels": private_channel_count,
+            }),
+        );
     }
 
     pub fn track_heartbeat(self: &Arc<Self>) {

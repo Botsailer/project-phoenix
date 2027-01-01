@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const DEFAULT_ELECTRON_VERSION: &str = "44.11.5";
 pub const DEFAULT_CLIENT_VERSION: &str = "1.0.172";
-pub const DEFAULT_BUILD_NUMBER: u64 = 683_143;
-pub const DEFAULT_CHROME_VERSION: &str = "152.0.7977.169";
+pub const DEFAULT_BUILD_NUMBER: u64 = 700_817;
+pub const DEFAULT_CHROME_VERSION: &str = "149.0.0.0";
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ClientProperties {
@@ -72,6 +72,10 @@ pub const LAUNCH_SIGNATURE_MASK: u128 = (1 << 119) | (1 << 108) | (1 << 100) | (
 
 pub fn launch_signature(seed: uuid::Uuid) -> uuid::Uuid {
     uuid::Uuid::from_u128(seed.as_u128() & !LAUNCH_SIGNATURE_MASK)
+}
+
+pub fn chrome_major(chrome_version: &str) -> Option<u32> {
+    chrome_version.split('.').next()?.parse().ok()
 }
 
 pub fn sec_ch_ua(chrome_version: &str) -> String {
@@ -314,7 +318,7 @@ mod tests {
 
     #[test]
     fn client_hints_follow_chromium() {
-        assert_eq!(sec_ch_ua("152.0.7977.169"), "\"Not?A_Brand\";v=\"24\", \"Chromium\";v=\"152\"");
+        assert_eq!(sec_ch_ua("149.0.0.0"), "\"Not?A_Brand\";v=\"24\", \"Chromium\";v=\"149\"");
     }
 
     #[test]

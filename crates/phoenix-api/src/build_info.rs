@@ -140,11 +140,76 @@ fn find(h: &[u8], n: &[u8], from: usize) -> Option<usize> {
     h[from..].windows(n.len()).position(|w| w == n).map(|p| p + from)
 }
 
+fn align_chrome_version(version: &mut String) {
+    if crate::rest::net::CHROME_TLS
+        && crate::props::chrome_major(version) != Some(crate::rest::net::CHROME_TLS_MAJOR)
+    {
+        *version = DEFAULT_CHROME_VERSION.into();
+    }
+}
+
+pub fn find_asset_scripts(html: &str) -> Vec<String> {
+    let mut web = Vec::new();
+    let mut other = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find("/assets/") {
+        rest = &rest[i..];
+        let end = rest.find(['"', '\'', '<', '>', ' ', '\t', '\r', '\n']).unwrap_or(rest.len());
+        let path = &rest[..end];
+        rest = &rest[end..];
+        if path.ends_with(".js") {
+            let owned = path.to_owned();
+            if path.starts_with("/assets/web.") {
+                if !web.contains(&owned) {
+                    web.push(owned);
+                }
+            } else if !other.contains(&owned) {
+                other.push(owned);
+            }
+        }
+    }
+    web.extend(other);
+    web
+}
+
+pub async fn fetch_live_build_number(base: &str) -> Option<u64> {
+    let client = crate::rest::net::client();
+    let ua = crate::props::ClientProperties::linux_desktop().browser_user_agent;
+    let base = base.trim_end_matches('/');
+    let html = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        client.get(format!("{base}/app")).header(crate::rest::net::header::USER_AGENT, &ua).send(),
+    )
+    .await
+    .ok()?
+    .ok()?
+    .text()
+    .await
+    .ok()?;
+    for script in find_asset_scripts(&html).into_iter().take(6) {
+        let Ok(Ok(resp)) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            client.get(format!("{base}{script}")).header(crate::rest::net::header::USER_AGENT, &ua).send(),
+        )
+        .await
+        else {
+            continue;
+        };
+        if let Ok(bytes) = resp.bytes().await
+            && let Some(n) = find_build_number(&bytes)
+        {
+            return Some(n);
+        }
+    }
+    None
+}
+
 impl BuildInfo {
     pub fn detect_fast() -> Self {
         let mut b = Self::default();
         if let Some(cached) = cache_file().and_then(|p| std::fs::read(p).ok()).and_then(|s| serde_json::from_slice::<BuildInfo>(&s).ok()) {
             b = cached;
+            b.build_number = b.build_number.max(DEFAULT_BUILD_NUMBER);
         }
         for dir in discord_config_dirs() {
             if let Some((ver, ch)) = install_dir(&dir)
@@ -164,21 +229,32 @@ impl BuildInfo {
                 break;
             }
         }
+        align_chrome_version(&mut b.chrome_version);
         b
     }
 
     pub fn refresh_cache() -> Self {
         let mut b = Self::detect_fast();
+        let mut found_local_build = false;
         for dir in discord_config_dirs() {
             let Some(inst) = install_dir(&dir) else { continue };
             if let Some(e) = std::fs::read(inst.join("Discord")).ok().and_then(|bin| find_version_after(&bin, b"Electron v")) {
                 b.electron_version = e;
             }
             if let Some(n) = newest_build_number(&dir.join("Cache/Cache_Data")) {
-                b.build_number = n;
+                b.build_number = b.build_number.max(n);
+                found_local_build = true;
             }
             break;
         }
+        if !found_local_build
+            && !crate::paths::is_sandboxed()
+            && !crate::offline::active()
+            && let Some(n) = crate::net::handle().block_on(fetch_live_build_number("https://discord.com"))
+        {
+            b.build_number = b.build_number.max(n);
+        }
+        align_chrome_version(&mut b.chrome_version);
         if let Some(p) = cache_file() {
             let _ = std::fs::create_dir_all(p.parent().unwrap_or(Path::new(".")));
             if let Ok(s) = serde_json::to_vec_pretty(&b) {
@@ -260,6 +336,37 @@ mod tests {
         assert_eq!(p.client_version, "1.0.200");
         assert_eq!(p.browser_version, "45.0.0");
         assert!(p.browser_user_agent.contains("discord/1.0.200 Chrome/153.0.1.2 Electron/45.0.0"));
+    }
+
+    #[test]
+    fn finds_and_prioritizes_web_asset_scripts() {
+        let html = r#"<script src="/assets/1234.aaaa.js"></script><script src="/assets/web.bbbb.js"></script><link href="/assets/main.css">"#;
+        assert_eq!(find_asset_scripts(html), vec!["/assets/web.bbbb.js", "/assets/1234.aaaa.js"]);
+    }
+
+    #[tokio::test]
+    async fn fetches_live_build_number_from_app_scripts() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let body = if req.starts_with("GET /app ") {
+                    r#"<html><script src="/assets/web.test123.js"></script></html>"#
+                } else {
+                    r#"var x={build_number:"701234"};"#
+                };
+                let resp = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                sock.write_all(resp.as_bytes()).await.unwrap();
+            }
+        });
+        let found = fetch_live_build_number(&format!("http://{addr}")).await;
+        server.await.unwrap();
+        assert_eq!(found, Some(701_234));
     }
 }
 

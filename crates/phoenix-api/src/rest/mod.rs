@@ -500,8 +500,12 @@ impl RestClient {
         self.inner.cookies.has_discord_cookies(&self.inner.host.0, cookies::now_secs())
     }
 
+    pub fn has_cloudflare_session_cookies(&self) -> bool {
+        self.inner.cookies.has_cloudflare_session_cookies(&self.inner.host.0, cookies::now_secs())
+    }
+
     pub async fn bootstrap_cookies(&self) -> Result<()> {
-        if self.has_discord_cookies() {
+        if self.has_discord_cookies() && self.has_cloudflare_session_cookies() {
             return Ok(());
         }
         let _ = self.fetch_experiments().await?;
@@ -570,10 +574,11 @@ impl RestClient {
     fn cookie_headers(&self, path: &str, h: &mut HeaderMap) {
         let (host, prefix, secure) = &self.inner.host;
         let full = format!("{prefix}{path}");
-        for c in self.inner.cookies.crumbs(host, &full, *secure) {
-            if let Ok(v) = HeaderValue::from_str(&c) {
-                h.append(net::header::COOKIE, v);
-            }
+        let crumbs = self.inner.cookies.crumbs(host, &full, *secure);
+        if !crumbs.is_empty()
+            && let Ok(v) = HeaderValue::from_str(&crumbs.join("; "))
+        {
+            h.insert(net::header::COOKIE, v);
         }
     }
 
@@ -700,7 +705,7 @@ impl RestClient {
             if let Some(p) = &payload {
                 headers.insert(net::header::CONTENT_LENGTH, HeaderValue::from(p.len()));
             }
-            let mut req = self.inner.http.request(method.clone(), &url).headers(net::chromium_order(headers));
+            let mut req = net::apply_rest_headers(self.inner.http.request(method.clone(), &url), headers);
             if let Some(p) = payload {
                 req = req.body(p);
             }

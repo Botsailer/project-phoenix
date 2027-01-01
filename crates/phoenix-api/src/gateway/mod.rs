@@ -776,7 +776,7 @@ impl Runner {
     async fn connection(&mut self, url: &str) -> Outcome {
         let deadline = Instant::now() + self.config.hello_timeout;
         let client = WS_CLIENT.get_or_init(crate::rest::net::client);
-        let lang = crate::props::os_discord_locale();
+        let lang = crate::props::accept_language(&crate::props::os_discord_locale(), &crate::props::os_locale_tag());
         let deflate = WS_DEFLATE.load(std::sync::atomic::Ordering::Relaxed);
         let connect = crate::rest::net::ws_connect(client, url, self.config.properties.user_agent(), &lang, deflate);
         let mut ws = match timeout_at(deadline, connect).await {

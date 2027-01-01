@@ -749,7 +749,7 @@ mod tests {
         let second = names(&reqs[1].0);
         assert_eq!(second.first().map(String::as_str), Some("content-length"));
         let crumbs: Vec<&str> = reqs[1].0.lines().filter_map(|l| l.strip_prefix("cookie: ").or_else(|| l.strip_prefix("Cookie: "))).collect();
-        assert_eq!(crumbs, ["__dcfduid=d1", "__sdcfduid=s1"]);
+        assert_eq!(crumbs, ["__dcfduid=d1; __sdcfduid=s1"]);
         let at = |n: &str| second.iter().position(|x| x == n).unwrap();
         assert!(at("origin") < at("referer"));
         assert!(at("accept-language") < at("cookie") && at("cookie") < at("priority"));

@@ -284,8 +284,11 @@ async fn connect(inner: Arc<Inner>, token: Secret, remember: bool) -> Result<Rea
     phoenix_base::perf::mark("connect_start");
     let rest = RestClient::new(token.expose(), inner.props.clone());
     rest.set_referer_route(&current_route());
-    if !rest.has_discord_cookies() {
-        let _ = rest.bootstrap_cookies().await;
+    if !rest.has_discord_cookies() || !rest.has_cloudflare_session_cookies() {
+        if let Err(ApiError::Http(e)) = rest.bootstrap_cookies().await {
+            tracing_warn(&format!("Discord unreachable: {e}"));
+            return Err(BackendError::offline(phoenix_i18n::t!("login.network_error")));
+        }
     } else {
         let early = rest.clone();
         tokio::spawn(async move { early.fetch_experiments().await.ok() });
@@ -303,17 +306,6 @@ async fn connect(inner: Arc<Inner>, token: Secret, remember: bool) -> Result<Rea
         phoenix_base::perf::mark("gateway_resume_attempt");
     }
     let (mut gateway, mut rx) = Gateway::spawn(cfg);
-    if let Err(e) = rest.get_me().await {
-        gateway.shutdown();
-        return Err(match e {
-            ApiError::Http(e) => {
-                tracing_warn(&format!("Discord unreachable: {e}"));
-                BackendError::offline(phoenix_i18n::t!("login.network_error"))
-            }
-            e => api_err(e),
-        });
-    }
-    phoenix_base::perf::span("rest_get_me", t0);
     if let (Some(h), Some(identify)) = (hint, identify) {
         let core = tokio::task::spawn_blocking(move || snapshot::take_core(&h)).await.ok().flatten();
         if let Some(snapshot::Core { cache, ready, adapter, .. }) = core {
@@ -797,7 +789,7 @@ impl Backend for DiscordBackend {
                 }
             };
             if let Err(e) = &res
-                && e.0 == "Invalid token."
+                && (e.0 == "Invalid token." || e.0 == convert::fatal_message(4004, ""))
             {
                 let _ = store_op(&inner.store, |s| s.clear()).await;
             }

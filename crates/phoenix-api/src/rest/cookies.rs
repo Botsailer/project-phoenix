@@ -278,6 +278,13 @@ impl CookieJar {
         let has = |name: &str| jar.iter().any(|c| c.name == name && c.matches(&host, "/", now));
         has("__dcfduid") && has("__sdcfduid")
     }
+
+    pub fn has_cloudflare_session_cookies(&self, host: &str, now: u64) -> bool {
+        let host = host.to_ascii_lowercase();
+        let jar = self.cookies.read();
+        let has = |name: &str| jar.iter().any(|c| c.name == name && c.matches(&host, "/", now));
+        has("__cfruid") || has("_cfuvid")
+    }
 }
 
 #[cfg(unix)]
@@ -405,6 +412,14 @@ mod tests {
             NOW,
         );
         assert!(jar.has_discord_cookies("discord.com", NOW));
+        assert!(!jar.has_cloudflare_session_cookies("discord.com", NOW));
         assert!(!jar.has_discord_cookies("discord.com", NOW + 7200));
+        jar.store_at(
+            "discord.com",
+            "/api/v9/experiments",
+            &headers(&["_cfuvid=u1; Path=/; Domain=.discord.com; Secure"]),
+            NOW,
+        );
+        assert!(jar.has_cloudflare_session_cookies("discord.com", NOW));
     }
 }
