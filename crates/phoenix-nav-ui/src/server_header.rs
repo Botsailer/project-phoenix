@@ -163,26 +163,28 @@ pub fn render<H: RailHost>(app: &H, cx: &mut Context<H>) -> AnyElement {
                                 )
                                 .child(icon(Icon::Chevron, 16. * phoenix_theme::zoom(), fg).when(menu_open, |i| i.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI))))),
                         )
-                        .child(
-                            a11y::named(div().id("guild-invite"), gpui::Role::Button, || phoenix_i18n::t!("a11y.invite_server"))
-                                .tooltip(phoenix_ui_kit::tooltip::tip(phoenix_i18n::t!("menu.invite")))
-                                .on_click(cx.listener(move |a: &mut H, _, _, cx| a.open_invite_people(Id(gid), cx)))
-                                .size(z(32.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(z(8.))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(t(idx::BACKGROUND_MOD_NORMAL)))
-                                .child(
-                                    gpui::svg()
-                                        .path(phoenix_theme::icons::path("invite"))
-                                        .size(z(20.))
-                                        .flex_none()
-                                        .text_color(fg),
-                                ),
-                        )
+                        .when(app.has_permission(Some(g.id), 1 << 0), |d| {
+                            d.child(
+                                a11y::named(div().id("guild-invite"), gpui::Role::Button, || phoenix_i18n::t!("a11y.invite_server"))
+                                    .tooltip(phoenix_ui_kit::tooltip::tip(phoenix_i18n::t!("menu.invite")))
+                                    .on_click(cx.listener(move |a: &mut H, _, _, cx| a.open_invite_people(Id(gid), cx)))
+                                    .size(z(32.))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(z(8.))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t(idx::BACKGROUND_MOD_NORMAL)))
+                                    .child(
+                                        gpui::svg()
+                                            .path(phoenix_theme::icons::path("invite"))
+                                            .size(z(20.))
+                                            .flex_none()
+                                            .text_color(fg),
+                                    ),
+                            )
+                        })
                 })
                 .when(banner.is_none(), |d| d.h(px(m::HEADER_H + 1.)))
                 .into_any_element()

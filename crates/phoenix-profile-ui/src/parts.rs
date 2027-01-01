@@ -143,6 +143,14 @@ pub fn activity_block(a: &Activity, big: bool, bot: bool) -> Option<AnyElement> 
         Some(u) => img(u.clone()).size(z(s)).rounded(z(8.)).flex_none().into_any_element(),
         None => div().size(z(s)).rounded(z(8.)).flex_none().bg(c(tok(idx::BACKGROUND_MOD_NORMAL))).into_any_element(),
     });
+    let watch = a.url.clone().filter(|u| !u.is_empty() && a.kind == ActivityKind::Streaming).map(|url| {
+        mana_button(SharedString::from(format!("profile-modal-activity-watch-{url}")), phoenix_i18n::t!("call.watch_short"), false, false)
+            .w_full()
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.open_url(&url);
+            })
+    });
     Some(
         div()
             .flex()
@@ -195,6 +203,7 @@ pub fn activity_block(a: &Activity, big: bool, bot: bool) -> Option<AnyElement> 
                             })),
                     ),
             )
+            .children(watch)
             .into_any_element(),
     )
 }

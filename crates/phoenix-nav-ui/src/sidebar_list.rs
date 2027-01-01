@@ -89,7 +89,7 @@ fn rebuild_rows<H: SidebarListHost>(app: &mut H, keep_same: bool) {
         return;
     }
     lists.sidebar_rows = rows;
-    lists.sidebar_list.reset(lists.sidebar_rows.len() + 1);
+    lists.sidebar_list.reset(lists.sidebar_rows.len() + 2);
     if old_guild == lists.sidebar_rows_guild {
         let new_ix = match anchor_row {
             Some(r) => lists.sidebar_rows.iter().position(|x| *x == r).map(|i| i + 1),
@@ -252,6 +252,9 @@ fn row<H: SidebarListHost>(entity: &Entity<H>, ix: usize, cx: &mut App) -> AnyEl
             crate::sidebar_view::guild_top(app, entity.clone(), cx).into_any_element()
         };
     }
+    if ix == app.sidebar_lists().sidebar_rows.len() + 1 {
+        return div().w_full().h(z(bottom_spacer_h(app.vc().voice_channel.is_some()))).into_any_element();
+    }
     let Some(r) = app.sidebar_lists().sidebar_rows.get(ix - 1).copied() else {
         return div().into_any_element();
     };
@@ -284,5 +287,24 @@ fn other_row<H: SidebarListHost>(app: &H, entity: &Entity<H>, r: SidebarRow, ix:
             let row = app.voice_user_row(entity, user);
             div().w_full().flex().flex_col().when(last, |d| d.pb(z(16.))).child(row).into_any_element()
         }
+    }
+}
+
+pub fn bottom_spacer_h(in_voice: bool) -> f32 {
+    crate::sidebar_view::panels_spacing() + crate::sidebar_view::PANELS_OVERLAP + 64. + if in_voice { 96. } else { 0. }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bottom_spacer_h;
+    use crate::sidebar_view::{PANELS_OVERLAP, panels_spacing};
+    use phoenix_theme::m;
+
+    #[test]
+    fn bottom_spacer_clears_user_and_voice_panels() {
+        let base = bottom_spacer_h(false);
+        let voice = bottom_spacer_h(true);
+        assert!(base >= panels_spacing() + PANELS_OVERLAP + m::USER_PANEL_H);
+        assert!(voice > base);
     }
 }

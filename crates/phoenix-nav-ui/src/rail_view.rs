@@ -33,7 +33,7 @@ pub fn render<H: RailHost>(app: &H, cx: &mut Context<H>) -> impl IntoElement {
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .pt(z(PAD_TOP))
-        .pb(z(pad_bottom()))
+        .pb(z(pad_bottom_for(app.vc().voice_channel.is_some())))
         .flex()
         .flex_col()
         .gap(z(gap()))

@@ -285,6 +285,10 @@ impl ProfileViewHost for PhoenixApp {
         self.people.modal = None;
         self.open_profile(user, None, at, window, cx);
     }
+
+    fn add_app(&mut self, app_id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        crate::ui::modals::app_install::start(self, app_id, window, cx);
+    }
 }
 
 impl CardHost for PhoenixApp {

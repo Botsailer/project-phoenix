@@ -273,6 +273,7 @@ fn page_icon(p: Page) -> &'static str {
 fn nav_item(id: impl Into<String>, icon: &str, label: impl Into<SharedString>, selected: bool, destructive: bool) -> Stateful<Div> {
     let fg = if selected { idx::TEXT_STRONG } else { idx::TEXT_MUTED };
     let label_fg = if destructive { idx::TEXT_FEEDBACK_CRITICAL } else { fg };
+    let icon_fg = if destructive { idx::ICON_FEEDBACK_CRITICAL } else { fg };
     let id: String = id.into();
     let group: SharedString = format!("nav-{id}").into();
     let fade_key = phoenix_ui_kit::hover::key(("settings-nav", id.as_str()));
@@ -313,7 +314,7 @@ fn nav_item(id: impl Into<String>, icon: &str, label: impl Into<SharedString>, s
                 .path(phoenix_theme::icons::path(icon))
                 .size(z(20.))
                 .flex_none()
-                .text_color(c(tok(fg)))
+                .text_color(c(tok(icon_fg)))
                 .when(!destructive, |d| d.group_hover(group, |s| s.text_color(c(tok(idx::TEXT_STRONG))))),
         )
         .child(

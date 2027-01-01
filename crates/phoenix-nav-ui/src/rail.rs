@@ -326,7 +326,10 @@ pub fn gap() -> f32 {
 }
 pub const PAD_TOP: f32 = 0.;
 pub fn pad_bottom() -> f32 {
-    gap() + 16.
+    gap() + crate::sidebar_view::panels_spacing() + crate::sidebar_view::PANELS_OVERLAP + m::USER_PANEL_H
+}
+pub fn pad_bottom_for(in_voice: bool) -> f32 {
+    pad_bottom() + if in_voice { 96. } else { 0. }
 }
 pub const FOLDER_PAD: f32 = (FOLDER - ICON) / 2.;
 pub const PREVIEW_PAD: f32 = 4.;

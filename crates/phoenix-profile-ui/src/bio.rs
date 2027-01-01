@@ -102,7 +102,7 @@ fn line_el(id: u64, t: &RichText) -> Div {
     let mut k = 0u64;
     let mut push = |items: &mut Vec<(std::ops::Range<usize>, gpui::AnyElement)>, range: std::ops::Range<usize>| {
         for r in words(&t.text, range) {
-            items.push((r.clone(), div().flex_none().h(z(18.)).child(text_el(id << 12 | k, t, r)).into_any_element()));
+            items.push((r.clone(), div().flex_none().flex().items_center().min_h(z(20.)).child(text_el(id << 12 | k, t, r)).into_any_element()));
             k += 1;
         }
     };
@@ -117,7 +117,6 @@ fn line_el(id: u64, t: &RichText) -> Div {
                 .ml(z(1.4))
                 .mr(z(0.7))
                 .size(z(size))
-                .overflow_hidden()
                 .child(phoenix_media::emoji::emoji_element(token, size * phoenix_theme::zoom()))
                 .into_any_element(),
         ));
@@ -126,11 +125,11 @@ fn line_el(id: u64, t: &RichText) -> Div {
     if last < t.text.len() {
         push(&mut items, last..t.text.len());
     }
-    let row = div().flex().flex_wrap().min_w_0().items_end().when(rtl, |d| d.flex_row_reverse());
+    let row = div().flex().flex_wrap().min_w_0().min_h(z(20.)).items_center().when(rtl, |d| d.flex_row_reverse());
     let (ranges, els): (Vec<_>, Vec<_>) = items.into_iter().unzip();
     let neutral: Vec<std::ops::Range<usize>> = t.emoji.iter().map(|(r, _)| r.clone()).collect();
     let levels = phoenix_ui_kit::bidi::item_levels(&t.text, &ranges, &neutral, rtl);
-    let base = || div().flex_wrap().items_end();
+    let base = || div().flex_wrap().items_center();
     row.children(phoenix_ui_kit::bidi::nest(levels.into_iter().zip(els).collect(), u8::from(rtl), &base))
 }
 
@@ -144,6 +143,36 @@ fn plain_el(id: u64, t: &RichText) -> Div {
     div().w_full().when(paragraph_rtl(&t.text), |d| d.text_right()).child(text_el(id, t, 0..t.text.len()))
 }
 
+pub fn split_quote_lines(text: &str) -> Vec<(bool, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut rest_quoted = false;
+    for r in line_ranges(text) {
+        let line = &text[r.clone()];
+        if rest_quoted {
+            out.push((true, r));
+        } else if line.starts_with(">>> ") {
+            rest_quoted = true;
+            out.push((true, r.start + 4..r.end));
+        } else if line.starts_with("> ") {
+            out.push((true, r.start + 2..r.end));
+        } else if line == ">" {
+            out.push((true, r.end..r.end));
+        } else {
+            out.push((false, r));
+        }
+    }
+    out
+}
+
+fn quote_block(children: Vec<Div>) -> Div {
+    div()
+        .flex()
+        .my(z(2.))
+        .min_w_0()
+        .child(div().w(z(4.)).rounded(z(4.)).bg(c(tok(idx::SPINE_DEFAULT))).flex_none())
+        .child(div().flex_1().min_w_0().pl(z(10.)).flex().flex_col().children(children))
+}
+
 pub fn bio(bio: &str, clamp: bool, color: Hsla) -> Div {
     let id = {
         use std::hash::{Hash, Hasher};
@@ -152,17 +181,30 @@ pub fn bio(bio: &str, clamp: bool, color: Hsla) -> Div {
         h.finish() >> 16
     };
     let whole = whole_rich(bio, color);
-    if clamp && whole.emoji.is_empty() && !line_ranges(&whole.text).iter().any(|r| paragraph_rtl(&whole.text[r.clone()])) {
+    let parsed = split_quote_lines(&whole.text);
+    let has_quote = parsed.iter().any(|(q, _)| *q);
+    if clamp && !has_quote && whole.emoji.is_empty() && !parsed.iter().any(|(_, r)| paragraph_rtl(&whole.text[r.clone()])) {
         let len = whole.text.len();
         return div().w_full().min_w_0().text_size(z(14.)).line_height(z(18.)).text_color(color).line_clamp(3).text_ellipsis().child(text_el(id, &whole, 0..len));
     }
-    let lines = line_ranges(&whole.text);
     let mut col = div().flex().flex_col().min_w_0().text_size(z(14.)).line_height(z(18.)).text_color(color);
-    for (n, r) in lines.into_iter().enumerate() {
-        col = col.child(plain_el(id ^ n as u64, &sub_rich(&whole, r)).flex_none());
+    let mut quoted: Vec<Div> = Vec::new();
+    for (n, (is_quote, r)) in parsed.into_iter().enumerate() {
+        let el = plain_el(id ^ n as u64, &sub_rich(&whole, r)).flex_none();
+        if is_quote {
+            quoted.push(el);
+        } else {
+            if !quoted.is_empty() {
+                col = col.child(quote_block(std::mem::take(&mut quoted)));
+            }
+            col = col.child(el);
+        }
+    }
+    if !quoted.is_empty() {
+        col = col.child(quote_block(quoted));
     }
     if clamp {
-        col = col.max_h(z(54.)).overflow_hidden();
+        col = col.max_h(z(if whole.emoji.is_empty() { 54. } else { 60. })).overflow_hidden();
     }
     col
 }
@@ -216,5 +258,12 @@ mod tests {
         assert!(t.runs.iter().any(|r| r.font.weight == gpui::FontWeight::BOLD));
         assert!(t.runs.iter().any(|r| r.underline.is_some()));
         assert!(t.runs.iter().any(|r| r.strikethrough.is_some()));
+    }
+
+    #[test]
+    fn bio_blockquotes_strip_prefix_and_group_multiline() {
+        let t = whole_rich("> **quoted**\nplain\n>>> multi\nline", gpui::black());
+        let rows: Vec<(bool, &str)> = split_quote_lines(&t.text).into_iter().map(|(q, r)| (q, &t.text[r])).collect();
+        assert_eq!(rows, vec![(true, "quoted"), (false, "plain"), (true, "multi"), (true, "line")]);
     }
 }

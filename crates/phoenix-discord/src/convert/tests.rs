@@ -416,3 +416,48 @@ fn guild_unread_matches_the_full_guild_build() {
     prefs.mutes.guilds.insert(g0.0);
     check(&prefs);
 }
+
+#[test]
+fn private_channel_stays_hidden_without_member_entry_unless_owner_or_allowed_role() {
+    let me = "100000000000000001";
+    let gid = "300000000000000099";
+    let role_id = "500000000000000099";
+    let pub_ch = "400000000000000201";
+    let staff_ch = "400000000000000202";
+    let ready_json = |owner: &str, members: &str| {
+        format!(
+            r#"{{"v":10,"session_id":"s","resume_gateway_url":"wss://r.example","user":{{"id":"{me}","username":"me","discriminator":"0"}},"guilds":[{{"id":"{gid}","properties":{{"id":"{gid}","name":"PrivateTest","owner_id":"{owner}","features":[]}},"roles":[{{"id":"{gid}","name":"@everyone","permissions":"1024","position":0}},{{"id":"{role_id}","name":"staff","permissions":"0","position":1}}],"channels":[{{"id":"{pub_ch}","type":0,"guild_id":"{gid}","name":"general","position":0,"permission_overwrites":[]}},{{"id":"{staff_ch}","type":0,"guild_id":"{gid}","name":"staff-logs","position":1,"last_message_id":"700000000000009999","permission_overwrites":[{{"id":"{gid}","type":0,"allow":"0","deny":"1024"}},{{"id":"{role_id}","type":0,"allow":"1024","deny":"0"}}]}}],"members":{members},"threads":[],"emojis":[],"stickers":[],"guild_scheduled_events":[],"stage_instances":[]}}],"private_channels":[],"relationships":[],"read_state":{{"entries":[]}},"user_guild_settings":{{"entries":[]}}}}"#
+        )
+    };
+    let check = |owner: &str, members: &str| -> (bool, bool, (bool, u32)) {
+        let cache = Cache::default();
+        let e = parse_dispatch("READY", &ready_json(owner, members));
+        cache.apply(&e);
+        let GatewayEvent::Ready(r) = e else { panic!("not ready") };
+        let mut prefs = Prefs::from_ready(&r);
+        prefs.reads.insert(400000000000000202, ReadMark { last_read: 0, mentions: 3 });
+        let rc = prefs.ctx();
+        let g = api::Snowflake(300000000000000099);
+        let chs = guild_channels(&cache, g, &rc);
+        let has_pub = chs.iter().any(|c| c.id == Id(400000000000000201));
+        let has_staff = chs.iter().any(|c| c.id == Id(400000000000000202));
+        let unread = guild_unread(&cache, &cache.guild(g).unwrap(), &rc);
+        (has_pub, has_staff, unread)
+    };
+
+    let (has_pub, has_staff, unread) = check("200000000000000002", "[]");
+    assert!(has_pub);
+    assert!(!has_staff);
+    assert_eq!(unread, (false, 0));
+
+    let (has_pub, has_staff, unread) = check(me, "[]");
+    assert!(has_pub);
+    assert!(has_staff);
+    assert_eq!(unread, (true, 3));
+
+    let member = format!(r#"[{{"user":{{"id":"{me}","username":"me","discriminator":"0"}},"roles":["{role_id}"]}}]"#);
+    let (has_pub, has_staff, unread) = check("200000000000000002", &member);
+    assert!(has_pub);
+    assert!(has_staff);
+    assert_eq!(unread, (true, 3));
+}

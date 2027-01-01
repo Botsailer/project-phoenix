@@ -99,6 +99,17 @@ pub fn image_menu<H: HeaderHost>(url: SharedString) -> impl Fn(&gpui::MouseDownE
     }
 }
 
+pub fn is_streaming(presence: phoenix_model::Presence, acts: &[Activity]) -> bool {
+    !matches!(presence, phoenix_model::Presence::Offline) && acts.iter().any(|a| a.kind == ActivityKind::Streaming)
+}
+
+pub fn formatted_username(username: &str, discriminator: Option<&str>) -> SharedString {
+    match discriminator.filter(|d| !d.is_empty() && *d != "0" && *d != "0000") {
+        Some(d) => SharedString::from(format!("{username}#{d}")),
+        None => SharedString::from(username.to_owned()),
+    }
+}
+
 pub fn avatar_block<H: HeaderHost>(i: &Info, size: f32, ring: f32, ring_color: u32) -> Div {
     use phoenix_ui_kit::deco;
     let src = i.user.as_deref().and_then(|u| match &u.avatar {
@@ -106,13 +117,14 @@ pub fn avatar_block<H: HeaderHost>(i: &Info, size: f32, ring: f32, ring_color: u
         ImageRef::Default(_) => None,
     });
     let is_system = i.user.as_deref().is_some_and(User::is_system);
+    let streaming = is_streaming(i.presence, i.acts);
     let (cx, _, s) = phoenix_ui_kit::status_svg::geometry(size);
-    let inner = phoenix_ui_kit::avatar::avatar_with_status_deco_hover(
+    let inner = phoenix_ui_kit::avatar::avatar_with_status_deco_streaming(
         i.user.as_deref(),
         size,
         i.presence,
+        streaming,
         c(ring_color),
-        |d| d,
         i.prof.and_then(|p| p.decoration.clone()).map(|d| deco::src(&d, H::deco_ambient())),
         H::deco_ambient(),
     )
@@ -136,7 +148,8 @@ pub fn avatar_block<H: HeaderHost>(i: &Info, size: f32, ring: f32, ring_color: u
 }
 
 fn copy_username(i: &Info) -> impl IntoElement {
-    let name = i.username.clone();
+    let name = formatted_username(&i.username, i.prof.and_then(|p| p.discriminator.as_deref()));
+    let shown = name.clone();
     let uid = i.user.as_deref().map_or(0, |u| u.id.0);
     div()
         .id(("profile-username-copy", uid))
@@ -151,7 +164,7 @@ fn copy_username(i: &Info) -> impl IntoElement {
             phoenix_ui_kit::a11y::announce(phoenix_i18n::t!("settings.footer.debug_copied"), false);
         })
         .node("text", || "profile-username".into())
-        .child(i.username.clone())
+        .child(shown)
 }
 
 pub fn full_size_avatar(url: &str) -> String {
@@ -403,7 +416,9 @@ pub fn ensure_avatar_colour<H: HeaderHost>(app: &H, uid: Id, cx: &mut gpui::App)
 
 #[cfg(test)]
 mod gif_tag_tests {
-    use super::shows_gif_tag;
+    use super::{formatted_username, is_streaming, shows_gif_tag};
+    use phoenix_backend::types::presence::{Activity, ActivityKind};
+    use phoenix_model::Presence;
 
     #[test]
     fn gif_tag_marks_a_still_animated_banner_only() {
@@ -411,5 +426,24 @@ mod gif_tag_tests {
         assert!(!shows_gif_tag(true, true, false));
         assert!(!shows_gif_tag(true, false, true));
         assert!(!shows_gif_tag(false, false, false));
+    }
+
+    #[test]
+    fn streaming_status_requires_non_offline_presence() {
+        let stream = [Activity { kind: ActivityKind::Streaming, ..Default::default() }];
+        let play = [Activity { kind: ActivityKind::Playing, ..Default::default() }];
+        assert!(is_streaming(Presence::Online, &stream));
+        assert!(is_streaming(Presence::Dnd, &stream));
+        assert!(!is_streaming(Presence::Offline, &stream));
+        assert!(!is_streaming(Presence::Online, &play));
+    }
+
+    #[test]
+    fn bot_discriminator_is_appended_when_nonzero() {
+        assert_eq!(formatted_username("Koya", Some("1234")).as_ref(), "Koya#1234");
+        assert_eq!(formatted_username("alice", Some("0")).as_ref(), "alice");
+        assert_eq!(formatted_username("alice", Some("0000")).as_ref(), "alice");
+        assert_eq!(formatted_username("alice", Some("")).as_ref(), "alice");
+        assert_eq!(formatted_username("alice", None).as_ref(), "alice");
     }
 }

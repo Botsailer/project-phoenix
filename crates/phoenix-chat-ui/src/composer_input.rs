@@ -276,7 +276,7 @@ pub fn frame<H: AppHost>(f: Frame<H>, cx: &mut Context<H>) -> gpui::Div {
                         d
                     })
                     .border_color(tk(idx::BORDER_MUTED))
-                    .bg(phoenix_theme::client_theme::fixed_bg(tok(idx::CHAT_BACKGROUND_DEFAULT)))
+                    .bg(phoenix_theme::client_theme::fixed_bg(tok(idx::CHANNELTEXTAREA_BACKGROUND)))
                     .tag(|| "composer".into())
                     .relative()
                     .children(phoenix_theme::client_theme::fixed_layer(phoenix_theme::client_theme::Level::Highest, z(7.)))

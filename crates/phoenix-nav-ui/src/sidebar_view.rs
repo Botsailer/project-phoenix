@@ -285,6 +285,8 @@ pub fn guild_top<H: SidebarHost>(app: &H, entity: Entity<H>, cx: &App) -> impl I
         None
     };
     let guide = has("COMMUNITY") && H::has_guide(&features);
+    let has_events = app.selected_guild().is_some_and(|g| phoenix_model::guild_live::has_scheduled_events(g.0));
+    let show_events = show_guild_events(has_events, perms);
     let member_safety = mods
         && (has("COMMUNITY") || has("ENABLED_MODERATION_EXPERIENCE_FOR_NON_COMMUNITY") || has("MEMBER_VERIFICATION_MANUAL_APPROVAL"));
     let (guide_on, page_on) = (app.guide_open(cx), app.community_open(cx));
@@ -343,18 +345,20 @@ pub fn guild_top<H: SidebarHost>(app: &H, entity: Entity<H>, cx: &App) -> impl I
                     .child(item("g-guide", "signpost", phoenix_i18n::t!("guild.top.guide"), guide_on)),
             )
         })
-        .child(
-            div()
-                .id("g-events-open")
-                .on_click(move |_, _, cx| {
-                    ev_entity.update(cx, |a, cx| {
-                        if let Some(g) = a.selected_guild() {
-                            a.open_events(g, cx);
-                        }
+        .when(show_events, |d| {
+            d.child(
+                div()
+                    .id("g-events-open")
+                    .on_click(move |_, _, cx| {
+                        ev_entity.update(cx, |a, cx| {
+                            if let Some(g) = a.selected_guild() {
+                                a.open_events(g, cx);
+                            }
+                        })
                     })
-                })
-                .child(item("g-events", "calendar", phoenix_i18n::t!("guild.top.events"), false)),
-        )
+                    .child(item("g-events", "calendar", phoenix_i18n::t!("guild.top.events"), false)),
+            )
+        })
         .when_some(browse, |d, label| {
             let ent = entity.clone();
             d.child(
@@ -452,4 +456,22 @@ fn panels_card<H: SidebarHost>(app: &H, cx: &mut Context<H>) -> impl IntoElement
         .children(app.voice_panel(cx))
         .children(app.clips_activity(cx))
         .child(crate::user_panel::render(app, cx))
+}
+
+pub fn show_guild_events(has_events: bool, perms: u64) -> bool {
+    has_events || has_perm(perms, (1 << 44) | (1 << 33))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::show_guild_events;
+
+    #[test]
+    fn events_button_requires_events_or_event_perms() {
+        assert!(!show_guild_events(false, 0));
+        assert!(show_guild_events(true, 0));
+        assert!(show_guild_events(false, 1 << 44));
+        assert!(show_guild_events(false, 1 << 33));
+        assert!(show_guild_events(false, 1 << 3));
+    }
 }

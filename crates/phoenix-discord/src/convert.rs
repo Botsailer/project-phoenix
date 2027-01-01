@@ -784,14 +784,13 @@ fn channel(c: &api::Channel, position: i32, rc: &ReadCtx, voice_users: Vec<Id>) 
 }
 
 pub fn guild_channels(cache: &Cache, guild: api::Snowflake, rc: &ReadCtx) -> Vec<phoenix_model::Channel> {
-    let perms_known = cache.current_user().is_some_and(|me| cache.member(guild, me.id).is_some());
     let listed: Vec<_> = cache
         .guild_channels(guild)
         .into_iter()
         .filter(|c| !c.is_obfuscated() && !c.kind.is_thread() && channel_kind(c.kind).is_some())
         .filter(|c| !c.is_guild_resource() || !rc.mutes.opt_in.contains(&guild.0))
         .collect();
-    let perms = |c: &api::Channel| if perms_known { cache.permissions_in(c.id) } else { api::Permissions::all() };
+    let perms = |c: &api::Channel| cache.permissions_in(c.id);
     let all: Vec<_> = listed
         .iter()
         .filter(|c| c.kind != api::ChannelType::GuildCategory && perms(c).contains(api::Permissions::VIEW_CHANNEL))
@@ -905,7 +904,6 @@ fn event_and_thread_unread(cache: &Cache, g: &api::Guild, rc: &ReadCtx, muted: b
 
 pub fn guild_unread(cache: &Cache, g: &api::Guild, rc: &ReadCtx) -> (bool, u32) {
     let muted = rc.mutes.guilds.contains(&g.id.0);
-    let perms_known = cache.current_user().is_some_and(|me| cache.member(g.id, me.id).is_some());
     let listed: Vec<_> = cache
         .guild_channels(g.id)
         .into_iter()
@@ -921,7 +919,7 @@ pub fn guild_unread(cache: &Cache, g: &api::Guild, rc: &ReadCtx) -> (bool, u32) 
         if !u && m == 0 {
             continue;
         }
-        if perms_known && !cache.permissions_in(c.id).contains(api::Permissions::VIEW_CHANNEL) {
+        if !cache.permissions_in(c.id).contains(api::Permissions::VIEW_CHANNEL) {
             continue;
         }
         mentions += m;

@@ -100,7 +100,7 @@ pub fn spotify_can_play(a: &Activity) -> bool {
 }
 
 pub fn watch_url(a: &Activity) -> Option<SharedString> {
-    a.url.clone().filter(|_| a.kind == ActivityKind::Streaming)
+    a.url.clone().filter(|u| !u.is_empty() && a.kind == ActivityKind::Streaming)
 }
 
 pub fn button_metadata_path(user: Id, a: &Activity) -> Option<String> {

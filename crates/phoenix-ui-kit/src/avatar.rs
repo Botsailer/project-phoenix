@@ -99,10 +99,38 @@ pub fn avatar_with_status_speaking(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub fn avatar_with_status_deco_streaming(
+    user: Option<&User>,
+    size: f32,
+    p: Presence,
+    streaming: bool,
+    ring: Hsla,
+    deco: Option<SharedString>,
+    play: bool,
+) -> Div {
+    avatar_with_status_full(user, size, p, streaming, ring, deco, play, None, None)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn avatar_with_status_tagged(
     user: Option<&User>,
     size: f32,
     p: Presence,
+    ring: Hsla,
+    deco: Option<SharedString>,
+    play: bool,
+    speaking: Option<AnyElement>,
+    ids: Option<(String, String)>,
+) -> Div {
+    avatar_with_status_full(user, size, p, false, ring, deco, play, speaking, ids)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn avatar_with_status_full(
+    user: Option<&User>,
+    size: f32,
+    p: Presence,
+    streaming: bool,
     ring: Hsla,
     deco: Option<SharedString>,
     play: bool,
@@ -145,7 +173,7 @@ pub fn avatar_with_status_tagged(
                 .when_some(deco_id, |d, id| d.child(deco::marker(size, id))),
             [blob_mask::status_hole(size)],
         ))
-        .child(div().absolute().left(px(cx - s / 2.)).top(px(cx - s / 2.)).node_opt("badge", dot).child(status_dot(p, s, ring)))
+        .child(div().absolute().left(px(cx - s / 2.)).top(px(cx - s / 2.)).node_opt("badge", dot).child(status_dot_streaming(p, streaming, s, ring)))
 }
 
 pub struct TypingGeometry {
@@ -154,8 +182,16 @@ pub struct TypingGeometry {
     pub dots: (f32, f32, f32),
 }
 
-pub fn status_dot(p: Presence, size: f32, _ring: Hsla) -> gpui::Svg {
-    gpui::svg().path(status_svg::path(p, false)).size(px(size)).flex_none().text_color(presence_color(p))
+pub const STREAMING_COLOR: u32 = 0x593695;
+
+pub fn status_dot(p: Presence, size: f32, ring: Hsla) -> gpui::Svg {
+    status_dot_streaming(p, false, size, ring)
+}
+
+pub fn status_dot_streaming(p: Presence, streaming: bool, size: f32, _ring: Hsla) -> gpui::Svg {
+    let active = streaming && !matches!(p, Presence::Offline);
+    let color = if active { c(STREAMING_COLOR) } else { presence_color(p) };
+    gpui::svg().path(status_svg::path(p, active)).size(px(size)).flex_none().text_color(color)
 }
 
 pub fn presence_color(p: Presence) -> Hsla {

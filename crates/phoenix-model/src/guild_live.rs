@@ -1,10 +1,11 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Mutex, MutexGuard},
 };
 
 use serde_json::Value;
 
+pub const EVENT_SCHEDULED: u64 = 1;
 pub const EVENT_ACTIVE: u64 = 2;
 pub const ENTITY_NONE: u64 = 0;
 
@@ -13,6 +14,7 @@ pub struct Live {
     pub stages: HashMap<u64, u64>,
     pub topics: HashMap<u64, String>,
     pub events: HashMap<u64, Option<u64>>,
+    pub scheduled_events: HashSet<u64>,
     pub activities: HashMap<(String, u64), Activity>,
 }
 
@@ -72,6 +74,10 @@ pub fn active_event(e: &Value) -> bool {
     e.get("status").and_then(Value::as_u64) == Some(EVENT_ACTIVE) && e.get("entity_type").and_then(Value::as_u64).is_some_and(|t| t != ENTITY_NONE)
 }
 
+pub fn scheduled_event(e: &Value) -> bool {
+    matches!(e.get("status").and_then(Value::as_u64), Some(EVENT_SCHEDULED | EVENT_ACTIVE))
+}
+
 pub fn from_guild(stages: &[Value], events: &[Value], activities: &[Value]) -> Live {
     let mut l = Live::default();
     for a in activities {
@@ -83,9 +89,14 @@ pub fn from_guild(stages: &[Value], events: &[Value], activities: &[Value]) -> L
             l.topics.insert(c, topic(s));
         }
     }
-    for e in events.iter().filter(|e| active_event(e)) {
+    for e in events {
         if let Some(i) = id(e.get("id")) {
-            l.events.insert(i, id(e.get("channel_id")));
+            if scheduled_event(e) {
+                l.scheduled_events.insert(i);
+            }
+            if active_event(e) {
+                l.events.insert(i, id(e.get("channel_id")));
+            }
         }
     }
     l
@@ -134,8 +145,16 @@ pub fn apply(live: &mut HashMap<u64, Live>, name: &str, data: &Value) -> bool {
             }
             None => false,
         },
-        "GUILD_SCHEDULED_EVENT_CREATE" | "GUILD_SCHEDULED_EVENT_UPDATE" if active_event(data) => l.events.insert(i, id(data.get("channel_id"))).is_none(),
-        "GUILD_SCHEDULED_EVENT_CREATE" | "GUILD_SCHEDULED_EVENT_UPDATE" | "GUILD_SCHEDULED_EVENT_DELETE" => l.events.remove(&i).is_some(),
+        "GUILD_SCHEDULED_EVENT_CREATE" | "GUILD_SCHEDULED_EVENT_UPDATE" => {
+            let sched_changed = if scheduled_event(data) { l.scheduled_events.insert(i) } else { l.scheduled_events.remove(&i) };
+            let active_changed = if active_event(data) { l.events.insert(i, id(data.get("channel_id"))).is_none() } else { l.events.remove(&i).is_some() };
+            sched_changed || active_changed
+        }
+        "GUILD_SCHEDULED_EVENT_DELETE" => {
+            let sched_changed = l.scheduled_events.remove(&i);
+            let active_changed = l.events.remove(&i).is_some();
+            sched_changed || active_changed
+        }
         _ => false,
     }
 }
@@ -146,6 +165,10 @@ pub fn on_event(name: &str, data: &Value) -> bool {
 
 pub fn get(guild: u64) -> Live {
     store().as_ref().and_then(|m| m.get(&guild).cloned()).unwrap_or_default()
+}
+
+pub fn has_scheduled_events(guild: u64) -> bool {
+    store().as_ref().and_then(|m| m.get(&guild)).is_some_and(|l| !l.scheduled_events.is_empty())
 }
 
 #[cfg(test)]
@@ -167,6 +190,7 @@ mod tests {
         );
         assert_eq!(l.stages, HashMap::from([(7, 70)]));
         assert_eq!(l.events, HashMap::from([(8, Some(80)), (10, None)]));
+        assert_eq!(l.scheduled_events, HashSet::from([8, 9, 10, 11]));
     }
 
     #[test]

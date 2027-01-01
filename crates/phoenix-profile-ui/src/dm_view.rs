@@ -125,7 +125,12 @@ pub fn activity_card<H: DmProfileHost>(app: &H, a: &Activity, n: usize, bot: boo
             .child(label(duration))
     });
     let mut buttons: Vec<gpui::Stateful<Div>> = Vec::new();
-    if others {
+    if let Some(url) = watch_url(a) {
+        buttons.push(mana_button(("profile-activity-watch", key), t!("call.watch_short"), false, false).w_full().on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            cx.open_url(&url);
+        }));
+    } else if others {
         if spotify {
             if let Some(url) = spotify_track_url(a).filter(|_| spotify_can_play(a)) {
                 buttons.push(mana_button(("profile-activity-spotify", key), t!("activity.play_on_spotify"), false, false).w_full().on_click(move |_, _, cx| {
@@ -153,11 +158,6 @@ pub fn activity_card<H: DmProfileHost>(app: &H, a: &Activity, n: usize, bot: boo
                     .detach();
                 }));
             }
-        } else if let Some(url) = watch_url(a) {
-            buttons.push(mana_button(("profile-activity-watch", key), t!("call.watch_short"), false, false).w_full().on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                cx.open_url(&url);
-            }));
         }
     }
     let timer = a.start.filter(|_| !bot && !spotify && a.kind != ActivityKind::Streaming).map(|start| {
