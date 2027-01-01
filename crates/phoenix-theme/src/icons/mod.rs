@@ -64,13 +64,25 @@ fn load_dir(dir: &Path) {
 pub fn init() {
     let Some(dir) = out_dir() else { return };
     load_dir(&dir);
+    let native = if store().read().is_empty() {
+        if refresh(&dir) {
+            load_dir(&dir);
+        }
+        let native = web_client::native_has_web();
+        if store().read().is_empty() && !native && !web_client::installed() {
+            update_from_web_client(&dir);
+        }
+        Some(native)
+    } else {
+        None
+    };
     std::thread::Builder::new()
         .name("icon-extract".into())
         .spawn(move || {
-            if refresh(&dir) {
+            if native.is_none() && refresh(&dir) {
                 load_dir(&dir);
             }
-            let native = web_client::native_has_web();
+            let native = native.unwrap_or_else(web_client::native_has_web);
             if !native && !web_client::installed() {
                 update_from_web_client(&dir);
             }

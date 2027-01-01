@@ -12,16 +12,17 @@ const APP_URL: &str = "https://discord.com/app";
 const ASSETS_URL: &str = "https://discord.com/assets/";
 const MB: usize = 1024 * 1024;
 const APP_MAX: usize = 2 * MB;
-const WEB_MAX: usize = 8 * MB;
+const WEB_MAX: usize = 32 * MB;
 const WEB_TEXT_MAX: usize = 32 * MB;
-const CHUNK_MAX: usize = MB;
-const TOTAL_MAX: usize = 16 * MB;
+const CHUNK_MAX: usize = 4 * MB;
+const TOTAL_MAX: usize = 64 * MB;
 const SHORT: Duration = Duration::from_secs(20);
 const LONG: Duration = Duration::from_secs(60);
 const TOTAL_TIME: Duration = Duration::from_secs(90);
 const RECHECK: Duration = Duration::from_secs(7 * 24 * 3600);
 const RETRY: Duration = Duration::from_secs(3600);
 const WORKERS: usize = 4;
+const FAILED_STAMP: &[u8] = b"2";
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 
@@ -134,7 +135,9 @@ pub fn fill(names: &[&str], chunks: &[u64], fetch: impl Fn(&str, Duration, usize
     let Some(root) = root() else { return false };
     let checked = root.join("checked");
     let failed = root.join("failed");
-    if (recent(&checked, RECHECK) && has_web(&root.join("Cache_Data"))) || recent(&failed, RETRY) {
+    if (recent(&checked, RECHECK) && has_web(&root.join("Cache_Data")))
+        || (recent(&failed, RETRY) && std::fs::read(&failed).ok().as_deref() == Some(FAILED_STAMP))
+    {
         return false;
     }
     if std::fs::create_dir_all(&root).is_err() {
@@ -149,7 +152,7 @@ pub fn fill(names: &[&str], chunks: &[u64], fetch: impl Fn(&str, Duration, usize
         None => {
             let _ = std::fs::remove_dir_all(root.join("Cache_Data.part"));
             if online() {
-                let _ = std::fs::write(failed, b"");
+                let _ = std::fs::write(failed, FAILED_STAMP);
             }
             false
         }
@@ -273,7 +276,7 @@ mod tests {
         assert!(!fill(&NAMES, &[], serve("web.01.js", 0, false)));
         assert_eq!(calls.load(Ordering::SeqCst), before);
 
-        expire();
+        std::fs::write(root.join("failed"), b"").unwrap();
         assert!(fill(&NAMES, &[], serve("web.01.js", 1, false)));
         assert_eq!(discord_caches(), std::slice::from_ref(&cache));
         assert_eq!(read_body(&cache.join("web.01.js_0")).as_deref(), Some(WEB));
