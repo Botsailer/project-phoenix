@@ -138,7 +138,7 @@ red broken, grey missing.
 - Server and channel settings on the 2026 layout.
 - Discover, Quests, Shop, Nitro and Server Boost pages with real data.
 - Desktop notifications, taskbar badge, tray icon, sound effects, Lottie hover animations.
-- Icons, fonts and sounds are loaded from your local Discord install, never shipped.
+- Icons are loaded from your local Discord install when available, or extracted automatically from Discord's web client on first launch when Discord is not installed. Fonts and sounds come from your local Discord install when present. None of them are shipped in this repository.
 
 **Known gaps**
 - Receiving other people's camera and streams has not been checked with a second account yet.
@@ -211,8 +211,9 @@ cargo run -p phoenix-app --release
 **Linux** also needs these development packages (Debian/Ubuntu names):
 
 ```sh
-sudo apt install pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libvulkan-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev
+sudo apt install pkg-config cmake libclang-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libwayland-dev libvulkan-dev libxcb1-dev libfontconfig-dev libssl-dev \
+  libasound2-dev libopus-dev libdbus-1-dev libpulse-dev
 ```
 
 **macOS** needs the Xcode command line tools. **Windows** needs the MSVC build tools.
@@ -258,7 +259,7 @@ No before and after build times have been measured for the split yet.
 
 ## Privacy and security
 
-Your token is only ever sent to Discord. The client has no telemetry and no analytics.
+Your token is only ever sent to Discord. Phoenix has no third-party telemetry or analytics servers of its own.
 See [SECURITY.md](SECURITY.md) for how credentials are handled and how to report a vulnerability.
 The local MCP server that lets AI agents drive the client is off by default, see [docs/MCP.md](docs/MCP.md).
 
@@ -270,7 +271,7 @@ Found a bug? Read [how to report it](docs/REPORTING_BUGS.md) ([en français](doc
 
 Contributions are welcome, from a one-pixel fix to a whole feature. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first, then find the crate that owns the code you want to change in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the parity tables in [docs/parity/](docs/parity/) show what is missing and how each value was measured. In short: everything is
 aimed at 1:1 parity with the official client. The real client's CSS, behaviour and assets are the reference.
-Binary assets are loaded from your local Discord install and are not shipped in this repository.
+Icons are extracted from your local Discord install or Discord's web client at runtime and are not shipped in this repository.
 
 ### Pull requests and issues need visual proof
 
