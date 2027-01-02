@@ -1,6 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use gpui::{AnyElement, App, ClipboardEntry, ClipboardItem, Context, Image, Pixels, Point, SharedString, Window};
+#[cfg(not(windows))]
+use gpui::{ClipboardEntry, ClipboardItem, Image};
+use gpui::{AnyElement, App, Context, Pixels, Point, SharedString, Window};
 use phoenix_backend::{guard::GuardedWrite, types::home::RelAction};
 use phoenix_i18n::t;
 use phoenix_modals_ui::{
@@ -149,21 +151,38 @@ pub fn delete_security_key<H: FormHost + ModalsHost>(app: &mut H, id: String, la
 }
 
 pub fn copy_image<H: ModalsHost>(url: SharedString, cx: &mut Context<H>) {
+    copy_with_preview(url, None, cx);
+}
+
+pub fn copy_with_preview<H: ModalsHost>(url: SharedString, preview: Option<SharedString>, cx: &mut Context<H>) {
     let http = cx.http_client();
     cx.spawn(async move |this, cx| {
         use futures::AsyncReadExt;
-        let mut bytes = Vec::new();
-        let ok = match http.get(&url, Default::default(), true).await {
-            Ok(mut r) => r.status().is_success() && r.body_mut().read_to_end(&mut bytes).await.is_ok(),
-            Err(_) => false,
-        };
-        let png = if ok { cx.background_executor().spawn(async move { to_png(&bytes) }).await } else { None };
-        let _ = this.update(cx, |a, cx| match png {
-            Some(png) => {
+        let mut decoded = None;
+        for src in std::iter::once(url).chain(preview) {
+            let mut bytes = Vec::new();
+            let Ok(mut r) = http.get(&src, Default::default(), true).await else { continue };
+            if !r.status().is_success() || r.body_mut().read_to_end(&mut bytes).await.is_err() { continue; }
+            #[cfg(windows)]
+            let decode = clipboard_pixels;
+            #[cfg(not(windows))]
+            let decode = to_png;
+            decoded = cx.background_executor().spawn(async move { decode(&bytes) }).await;
+            if decoded.is_some() { break; }
+        }
+        #[cfg(windows)]
+        let copied = cx.background_executor().spawn(async move {
+            decoded.is_some_and(|data| arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_image(data)).is_ok())
+        }).await;
+        #[cfg(not(windows))]
+        let png = decoded;
+        let _ = this.update(cx, |a, cx| {
+            #[cfg(not(windows))]
+            let copied = png.is_some_and(|png| {
                 cx.write_to_clipboard(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(gpui::ImageFormat::Png, png))] });
-                a.parity_toast(t!("viewer.image_copied"), cx);
-            }
-            None => a.parity_toast(t!("viewer.image_copy_failed"), cx),
+                true
+            });
+            a.parity_toast(if copied { t!("viewer.image_copied") } else { t!("viewer.image_copy_failed") }, cx);
         });
     })
     .detach();
@@ -189,6 +208,29 @@ pub fn save_file_as<H: ModalsHost>(url: SharedString, name: String, cx: &mut Con
     .detach();
 }
 
+#[cfg(windows)]
+fn clipboard_pixels(bytes: &[u8]) -> Option<arboard::ImageData<'static>> {
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    Some(arboard::ImageData {
+        width: img.width() as usize,
+        height: img.height() as usize,
+        bytes: img.into_raw().into(),
+    })
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn clipboard_preserves_rgba() {
+    let pixels = vec![12, 34, 56, 78, 90, 123, 45, 255];
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_raw(2, 1, pixels.clone()).unwrap().write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let data = clipboard_pixels(png.get_ref()).unwrap();
+    assert_eq!((data.width, data.height), (2, 1));
+    assert_eq!(data.bytes.as_ref(), pixels.as_slice());
+    assert!(clipboard_pixels(b"invalid").is_none());
+}
+
+#[cfg(not(windows))]
 fn to_png(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(bytes).ok()?;
     let mut out = std::io::Cursor::new(Vec::new());

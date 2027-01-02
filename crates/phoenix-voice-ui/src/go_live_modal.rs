@@ -336,7 +336,7 @@ pub fn settings_items<H: GoLiveHost>(app: &H, entity: gpui::Entity<H>) -> Vec<Me
     };
     let set = Rc::new(set);
     let preset_sub = |p: Preset| {
-        let &(r, f) = stream::preset_choices(p).iter().find(|&&(r, f)| stream::allowed(perks, r, f, p == Preset::Documents)).unwrap_or(&(720, 30));
+        let &(r, f) = stream::preset_choices(p).iter().find(|&&(r, f)| phoenix_backend::types::stream::preset_allowed(perks, r, f, p == Preset::Documents)).unwrap_or(&(720, 30));
         let key = if p == Preset::Video { "golive.gaming_d" } else { "golive.docs_d" };
         phoenix_i18n::t!(key, res = resolution_label(r), fps = f)
     };

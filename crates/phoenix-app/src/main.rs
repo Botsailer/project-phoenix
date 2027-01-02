@@ -11,6 +11,14 @@ fn main() {
     #[cfg(target_os = "linux")]
     disable_transparent_huge_pages();
     shorten_allocator_purge_delay();
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--enable-autostart") {
+        if let Err(e) = phoenix_app::autostart::configure(true) {
+            eprintln!("Startup registration failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     phoenix_app::perf::start();
     phoenix_app::logging::init();
     let restarted = phoenix_desktop::updater::wait_for_restarted_instance();
