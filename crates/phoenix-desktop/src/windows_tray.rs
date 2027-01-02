@@ -4,7 +4,7 @@ use gpui::{App, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tray_icon::{TrayIconBuilder, TrayIcon, TrayIconEvent, Icon, MouseButton, MouseButtonState, menu::{Menu, MenuEvent, MenuItem}};
 use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{ShowWindowAsync, SW_HIDE, SW_SHOW, SW_RESTORE, IsIconic, SetForegroundWindow}};
-use crate::host::DesktopHost;
+use crate::{host::DesktopHost, notify::Target};
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub struct Voice { pub connected: bool, pub muted: bool, pub blocked: bool, pub deafened: bool, pub speaking: bool }
@@ -94,12 +94,15 @@ fn tray_voice_priority_and_icons() {
     assert_ne!(Indicator::Muted.pixels(), Indicator::Deafened.pixels());
 }
 
-enum Action { Voice(VoiceAction), Show, Quit }
+enum Action { Voice(VoiceAction), Show, Open(Target), Quit }
 static TX: OnceLock<mpsc::UnboundedSender<Action>> = OnceLock::new();
 thread_local! {
     static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
 pub fn running() -> bool { ICON.with_borrow(|i| i.is_some()) }
+pub fn notification(target: Target) {
+    if let Some(tx) = TX.get() { let _ = tx.unbounded_send(Action::Open(target)); }
+}
 fn hwnd(w: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(w).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)),
@@ -144,6 +147,9 @@ pub fn bind<H: DesktopHost>(cx: &mut App, w: &Window, view: gpui::WeakEntity<H>)
                     return;
                 }
                 activate(cx);
+                if let Action::Open(t) = action && let Some(v) = view.upgrade() {
+                    v.update(cx, |a, cx| { a.open_notification(t, cx); cx.notify(); });
+                }
             });
         }
     }).detach();
